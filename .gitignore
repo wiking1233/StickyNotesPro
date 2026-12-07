@@ -1,0 +1,16 @@
+# Build outputs
+bin/
+obj/
+
+# User private notes & settings (NEVER commit!)
+data/
+*.bak
+
+# IDE & user files
+.vs/
+*.user
+*.suo
+*.cache
+
+# Local preview artifact
+Assets/app_preview.png
