@@ -220,6 +220,7 @@ public partial class StickyNoteWindow : Window
         if (Note.IsPreviewMode)
         {
             EditorBox.Visibility = Visibility.Collapsed;
+            EditImageStripScroll.Visibility = Visibility.Collapsed;
             PreviewScroll.Visibility = Visibility.Visible;
             ModeBtn.Content = "✏";
             ModeBtn.ToolTip = "切换到编辑模式 (Ctrl+E)";
@@ -241,6 +242,7 @@ public partial class StickyNoteWindow : Window
             InsertBoldBtn.Visibility = Visibility.Visible;
             InsertHeadingBtn.Visibility = Visibility.Visible;
             InsertCodeBtn.Visibility = Visibility.Visible;
+            RenderEditImageStrip();
         }
     }
 
@@ -486,7 +488,106 @@ public partial class StickyNoteWindow : Window
         }
 
         UpdateStatusText();
+        RenderEditImageStrip();
         TriggerSave();
+    }
+
+    private static readonly Regex MarkdownImageRegex = new(@"!\[([^\]]*)\]\(([^)]+)\)", RegexOptions.Compiled);
+
+    private void RenderEditImageStrip()
+    {
+        EditImageStrip.Children.Clear();
+        if (Note.IsPreviewMode || string.IsNullOrWhiteSpace(Note.Content))
+        {
+            EditImageStripScroll.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var matches = MarkdownImageRegex.Matches(Note.Content);
+        if (matches.Count == 0)
+        {
+            EditImageStripScroll.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var theme = CurrentTheme;
+        int added = 0;
+        foreach (Match m in matches)
+        {
+            var rawToken = m.Value;
+            var rawPath = m.Groups[2].Value.Trim();
+            var fullPath = _storage.ResolveImagePath(rawPath);
+            if (!File.Exists(fullPath)) continue;
+
+            try
+            {
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.DecodePixelHeight = 160;
+                bmp.UriSource = new Uri(fullPath, UriKind.Absolute);
+                bmp.EndInit();
+                bmp.Freeze();
+
+                var grid = new Grid { Margin = new Thickness(0, 0, 8, 2) };
+
+                var imgBorder = new Border
+                {
+                    BorderBrush = theme.BorderBrush,
+                    BorderThickness = new Thickness(1),
+                    Background = theme.SurfaceBrush,
+                    CornerRadius = new CornerRadius(7),
+                    Padding = new Thickness(2),
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    ToolTip = "点击查看大图（按 Ctrl+E 可切换图文预览模式）",
+                    Child = new System.Windows.Controls.Image
+                    {
+                        Source = bmp,
+                        Height = 74,
+                        MaxWidth = 140,
+                        Stretch = System.Windows.Media.Stretch.Uniform
+                    }
+                };
+                imgBorder.MouseLeftButtonUp += (_, _) =>
+                {
+                    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(fullPath) { UseShellExecute = true }); }
+                    catch { }
+                };
+
+                var delBtn = new WpfButton
+                {
+                    Content = "✕",
+                    Width = 18,
+                    Height = 18,
+                    FontSize = 10,
+                    Foreground = System.Windows.Media.Brushes.White,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(190, 20, 24, 30)),
+                    BorderThickness = new Thickness(0),
+                    HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(0, 3, 3, 0),
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    ToolTip = "移除此图片"
+                };
+                delBtn.Click += (_, e) =>
+                {
+                    e.Handled = true;
+                    var idx = EditorBox.Text.IndexOf(rawToken, StringComparison.Ordinal);
+                    if (idx >= 0)
+                    {
+                        EditorBox.Text = EditorBox.Text.Remove(idx, rawToken.Length).Trim('\r', '\n');
+                    }
+                };
+
+                grid.Children.Add(imgBorder);
+                grid.Children.Add(delBtn);
+                EditImageStrip.Children.Add(grid);
+                added++;
+            }
+            catch { }
+        }
+
+        EditImageStripScroll.Visibility = added > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void EditorBox_PreviewKeyDown(object sender, WpfKeyEventArgs e)

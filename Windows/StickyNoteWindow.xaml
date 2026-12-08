@@ -147,6 +147,7 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
                     <!-- Tag bar (optional visible when tags exist or editing) -->
@@ -166,9 +167,20 @@
                              TextChanged="EditorBox_TextChanged"
                              PreviewKeyDown="EditorBox_PreviewKeyDown"/>
 
+                    <!-- Live image thumbnail strip in Edit mode -->
+                    <ScrollViewer x:Name="EditImageStripScroll"
+                                  Grid.Row="2"
+                                  Margin="12,0,12,6"
+                                  HorizontalScrollBarVisibility="Auto"
+                                  VerticalScrollBarVisibility="Disabled"
+                                  Visibility="Collapsed">
+                        <StackPanel x:Name="EditImageStrip" Orientation="Horizontal"/>
+                    </ScrollViewer>
+
                     <!-- Markdown Preview -->
                     <ScrollViewer x:Name="PreviewScroll"
                                   Grid.Row="1"
+                                  Grid.RowSpan="2"
                                   Margin="12,8,10,6"
                                   VerticalScrollBarVisibility="Auto"
                                   Visibility="Collapsed"
