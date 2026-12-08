@@ -272,6 +272,22 @@ public partial class StickyNoteWindow : Window
         }
     }
 
+    private void OpenImageViewer(string fullPath)
+    {
+        var viewer = new ImageViewerWindow(fullPath, onSaved: () =>
+        {
+            Dispatcher.Invoke(() =>
+            {
+                if (Note.IsPreviewMode)
+                    RenderMarkdown();
+                else
+                    RenderEditImageStrip();
+            });
+        });
+        viewer.Owner = this;
+        viewer.Show();
+    }
+
     private void RenderMarkdown()
     {
         var theme = CurrentTheme;
@@ -288,7 +304,8 @@ public partial class StickyNoteWindow : Window
                 UpdateStatusText();
                 TriggerSave();
             },
-            _storage.ResolveImagePath);
+            _storage.ResolveImagePath,
+            OpenImageViewer);
     }
 
     private void RenderTags()
@@ -524,6 +541,7 @@ public partial class StickyNoteWindow : Window
                 var bmp = new BitmapImage();
                 bmp.BeginInit();
                 bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
                 bmp.DecodePixelHeight = 160;
                 bmp.UriSource = new Uri(fullPath, UriKind.Absolute);
                 bmp.EndInit();
@@ -539,7 +557,7 @@ public partial class StickyNoteWindow : Window
                     CornerRadius = new CornerRadius(7),
                     Padding = new Thickness(2),
                     Cursor = System.Windows.Input.Cursors.Hand,
-                    ToolTip = "点击查看大图（按 Ctrl+E 可切换图文预览模式）",
+                    ToolTip = "点击在内置看图器中缩放/旋转/框选裁剪",
                     Child = new System.Windows.Controls.Image
                     {
                         Source = bmp,
@@ -548,11 +566,7 @@ public partial class StickyNoteWindow : Window
                         Stretch = System.Windows.Media.Stretch.Uniform
                     }
                 };
-                imgBorder.MouseLeftButtonUp += (_, _) =>
-                {
-                    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(fullPath) { UseShellExecute = true }); }
-                    catch { }
-                };
+                imgBorder.MouseLeftButtonUp += (_, _) => OpenImageViewer(fullPath);
 
                 var delBtn = new WpfButton
                 {

@@ -36,7 +36,8 @@ public static class MarkdownRenderer
         string? markdown,
         NoteTheme theme,
         Action<int, bool> onTodoToggled,
-        Func<string, string>? resolveImagePath = null)
+        Func<string, string>? resolveImagePath = null,
+        Action<string>? onImageClicked = null)
     {
         var root = new StackPanel
         {
@@ -113,7 +114,7 @@ public static class MarkdownRenderer
                 string alt = imgMatch.Groups[1].Value;
                 string rawPath = imgMatch.Groups[2].Value.Trim();
                 string fullPath = resolveImagePath != null ? resolveImagePath(rawPath) : rawPath;
-                root.Children.Add(CreateImageBlock(fullPath, alt, theme));
+                root.Children.Add(CreateImageBlock(fullPath, alt, theme, onImageClicked));
                 continue;
             }
 
@@ -267,7 +268,7 @@ public static class MarkdownRenderer
         return string.Join(Environment.NewLine, lines);
     }
 
-    private static UIElement CreateImageBlock(string fullPath, string alt, NoteTheme theme)
+    private static UIElement CreateImageBlock(string fullPath, string alt, NoteTheme theme, Action<string>? onImageClicked)
     {
         if (!string.IsNullOrWhiteSpace(fullPath) && File.Exists(fullPath))
         {
@@ -276,6 +277,7 @@ public static class MarkdownRenderer
                 var bitmap = new BitmapImage();
                 bitmap.BeginInit();
                 bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                bitmap.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
                 bitmap.UriSource = new Uri(fullPath, UriKind.Absolute);
                 bitmap.EndInit();
                 bitmap.Freeze();
@@ -287,7 +289,7 @@ public static class MarkdownRenderer
                     MaxHeight = 320,
                     HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
                     Cursor = System.Windows.Input.Cursors.Hand,
-                    ToolTip = string.IsNullOrWhiteSpace(alt) ? "点击查看大图" : $"{alt}（点击查看大图）"
+                    ToolTip = string.IsNullOrWhiteSpace(alt) ? "点击在内置看图器中缩放/旋转/框选裁剪" : $"{alt}（点击内置查看与编辑）"
                 };
 
                 var container = new Border
@@ -306,11 +308,15 @@ public static class MarkdownRenderer
                 {
                     if (e.ClickCount == 1)
                     {
-                        try
+                        if (onImageClicked != null)
                         {
-                            Process.Start(new ProcessStartInfo(fullPath) { UseShellExecute = true });
+                            onImageClicked(fullPath);
                         }
-                        catch { }
+                        else
+                        {
+                            try { Process.Start(new ProcessStartInfo(fullPath) { UseShellExecute = true }); }
+                            catch { }
+                        }
                         e.Handled = true;
                     }
                 };
