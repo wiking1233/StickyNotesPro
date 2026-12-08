@@ -38,8 +38,8 @@
         <Style x:Key="GhostBtn" TargetType="Button">
             <Setter Property="Background" Value="White"/>
             <Setter Property="Foreground" Value="#FF334155"/>
-            <Setter Property="FontSize" Value="12.5"/>
-            <Setter Property="Padding" Value="11,6"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Padding" Value="9,6"/>
             <Setter Property="BorderBrush" Value="#FFE2E8F0"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -89,7 +89,7 @@
                 </StackPanel>
 
                 <!-- Search box -->
-                <Border x:Name="SearchBorder" Grid.Column="1" Background="#FFF1F5F9" CornerRadius="9" Margin="20,0,16,0" Padding="10,0" Height="36" MaxWidth="340">
+                <Border x:Name="SearchBorder" Grid.Column="1" Background="#FFF1F5F9" CornerRadius="9" Margin="14,0,12,0" Padding="10,0" Height="34" MinWidth="130" MaxWidth="340">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>

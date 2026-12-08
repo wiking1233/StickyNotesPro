@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Net;
 using System.Net.Http;
 using System.Reflection;
 using System.Text;
@@ -19,15 +20,21 @@ public record ReleaseInfo(
 
 public static class UpdateService
 {
-    private const string LatestReleaseApiUrl = "https://api.github.com/repos/wiking1233/StickyNotesPro/releases/latest";
+    private const string RepoSlug = "wiking1233/StickyNotesPro";
+    private const string LatestReleasePageUrl = $"https://github.com/{RepoSlug}/releases/latest";
+    private const string LatestReleaseApiUrl = $"https://api.github.com/repos/{RepoSlug}/releases/latest";
 
-    private static readonly HttpClient Http = CreateClient();
+    private static readonly HttpClient Http = CreateClient(allowRedirect: true);
+    private static readonly HttpClient NoRedirectHttp = CreateClient(allowRedirect: false);
 
-    private static HttpClient CreateClient()
+    private static HttpClient CreateClient(bool allowRedirect)
     {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(25) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("StickyNotesPro-Updater/1.2");
-        client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+        var handler = new HttpClientHandler
+        {
+            AllowAutoRedirect = allowRedirect
+        };
+        var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(25) };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) StickyNotesPro/1.2");
         return client;
     }
 
@@ -44,32 +51,69 @@ public static class UpdateService
 
     public static async Task<ReleaseInfo> CheckLatestReleaseAsync()
     {
-        using var resp = await Http.GetAsync(LatestReleaseApiUrl);
-        resp.EnsureSuccessStatusCode();
-        var json = await resp.Content.ReadAsStringAsync();
+        // Primary: follow /releases/latest redirect (never hits GitHub API 60/hr rate limit!)
+        string? tag = null;
+        string htmlUrl = $"https://github.com/{RepoSlug}/releases";
 
-        using var doc = JsonDocument.Parse(json);
-        var root = doc.RootElement;
-
-        var tag = root.GetProperty("tag_name").GetString() ?? "v0.0.0";
-        var notes = root.TryGetProperty("body", out var bodyEl) ? (bodyEl.GetString() ?? "") : "";
-        var htmlUrl = root.TryGetProperty("html_url", out var urlEl)
-            ? (urlEl.GetString() ?? "https://github.com/wiking1233/StickyNotesPro/releases")
-            : "https://github.com/wiking1233/StickyNotesPro/releases";
-
-        string? zipUrl = null;
-        if (root.TryGetProperty("assets", out var assetsEl) && assetsEl.ValueKind == JsonValueKind.Array)
+        using (var resp = await NoRedirectHttp.GetAsync(LatestReleasePageUrl))
         {
-            foreach (var asset in assetsEl.EnumerateArray())
+            if ((int)resp.StatusCode is >= 300 and < 400 && resp.Headers.Location != null)
             {
-                var name = asset.TryGetProperty("name", out var n) ? (n.GetString() ?? "") : "";
-                if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                var location = resp.Headers.Location.IsAbsoluteUri
+                    ? resp.Headers.Location.ToString()
+                    : $"https://github.com{resp.Headers.Location}";
+                htmlUrl = location;
+                const string marker = "/releases/tag/";
+                int idx = location.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+                if (idx >= 0)
                 {
-                    zipUrl = asset.TryGetProperty("browser_download_url", out var dl) ? dl.GetString() : null;
-                    break;
+                    tag = location[(idx + marker.Length)..].Trim().TrimEnd('/');
                 }
             }
         }
+
+        // Optional: try fetching release notes from API (ignore 403 rate-limit gracefully)
+        string notes = "";
+        string? zipUrl = !string.IsNullOrWhiteSpace(tag)
+            ? $"https://github.com/{RepoSlug}/releases/download/{tag}/StickyNotesPro-win-x64.zip"
+            : null;
+
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, LatestReleaseApiUrl);
+            req.Headers.Accept.ParseAdd("application/vnd.github+json");
+            using var apiResp = await Http.SendAsync(req);
+            if (apiResp.IsSuccessStatusCode)
+            {
+                var json = await apiResp.Content.ReadAsStringAsync();
+                using var doc = JsonDocument.Parse(json);
+                var root = doc.RootElement;
+
+                if (string.IsNullOrWhiteSpace(tag))
+                    tag = root.GetProperty("tag_name").GetString();
+                if (root.TryGetProperty("body", out var bodyEl))
+                    notes = bodyEl.GetString() ?? "";
+                if (root.TryGetProperty("html_url", out var urlEl))
+                    htmlUrl = urlEl.GetString() ?? htmlUrl;
+
+                if (root.TryGetProperty("assets", out var assetsEl) && assetsEl.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var asset in assetsEl.EnumerateArray())
+                    {
+                        var name = asset.TryGetProperty("name", out var n) ? (n.GetString() ?? "") : "";
+                        if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                        {
+                            zipUrl = asset.TryGetProperty("browser_download_url", out var dl) ? dl.GetString() : zipUrl;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        catch { }
+
+        if (string.IsNullOrWhiteSpace(tag))
+            throw new InvalidOperationException("无法从 GitHub 获取最新版本号，请检查网络连接。");
 
         var parsed = ParseVersion(tag);
         return new ReleaseInfo(tag, parsed, notes, htmlUrl, zipUrl);
@@ -107,7 +151,6 @@ public static class UpdateService
         var pid = Environment.ProcessId;
         var batPath = Path.Combine(tempRoot, "apply_update.bat");
 
-        // Wait for current process exit, overwrite only program binaries (never touch data/), then relaunch
         var sb = new StringBuilder();
         sb.AppendLine("@echo off");
         sb.AppendLine("chcp 65001 >nul");
