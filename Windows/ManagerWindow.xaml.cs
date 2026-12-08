@@ -26,6 +26,7 @@ public partial class ManagerWindow : Window
     private Action _onOpenDataFolder = () => { };
     private Func<string, int> _onExportAll = _ => 0;
     private Action _onToggleDarkMode = () => { };
+    private Action _onCheckUpdate = () => { };
 
     private string _activeCategory = "ALL"; // ALL, PINNED, TODO, or TAG:<name>
     private string? _activeColorKey = null;
@@ -57,6 +58,7 @@ public partial class ManagerWindow : Window
         Action onOpenDataFolder,
         Func<string, int> onExportAll,
         Action onToggleDarkMode,
+        Action onCheckUpdate,
         bool isDarkMode)
     {
         _getNotes = getNotes;
@@ -69,8 +71,10 @@ public partial class ManagerWindow : Window
         _onOpenDataFolder = onOpenDataFolder;
         _onExportAll = onExportAll;
         _onToggleDarkMode = onToggleDarkMode;
+        _onCheckUpdate = onCheckUpdate;
         _isDarkMode = isDarkMode;
 
+        UpdateBtn.ToolTip = $"从 GitHub 检查并同步最新版本（当前 {Services.UpdateService.CurrentVersionTag}）";
         ApplyDarkModeTheme();
         RefreshList();
     }
@@ -105,7 +109,7 @@ public partial class ManagerWindow : Window
             SearchPlaceholder.Foreground = new WpfBrush(WpfColor.FromRgb(128, 140, 158));
 
             DarkModeBtn.Content = "☀ 日间";
-            foreach (var btn in new[] { DarkModeBtn, ShowAllBtn, HideAllBtn, ExportAllBtn, OpenFolderBtn })
+            foreach (var btn in new[] { DarkModeBtn, ShowAllBtn, HideAllBtn, ExportAllBtn, OpenFolderBtn, UpdateBtn })
             {
                 btn.Background = new WpfBrush(WpfColor.FromRgb(38, 43, 53));
                 btn.Foreground = new WpfBrush(WpfColor.FromRgb(226, 232, 240));
@@ -133,7 +137,7 @@ public partial class ManagerWindow : Window
             SearchPlaceholder.Foreground = new WpfBrush(WpfColor.FromRgb(148, 163, 184));
 
             DarkModeBtn.Content = "🌙 夜间";
-            foreach (var btn in new[] { DarkModeBtn, ShowAllBtn, HideAllBtn, ExportAllBtn, OpenFolderBtn })
+            foreach (var btn in new[] { DarkModeBtn, ShowAllBtn, HideAllBtn, ExportAllBtn, OpenFolderBtn, UpdateBtn })
             {
                 btn.Background = System.Windows.Media.Brushes.White;
                 btn.Foreground = new WpfBrush(WpfColor.FromRgb(51, 65, 85));
@@ -488,6 +492,13 @@ public partial class ManagerWindow : Window
     private void ShowAllBtn_Click(object sender, RoutedEventArgs e) => _onShowAll();
     private void HideAllBtn_Click(object sender, RoutedEventArgs e) => _onHideAll();
     private void OpenFolderBtn_Click(object sender, RoutedEventArgs e) => _onOpenDataFolder();
+    private void UpdateBtn_Click(object sender, RoutedEventArgs e) => _onCheckUpdate();
+
+    public void SetUpdateCheckingState(bool checking)
+    {
+        UpdateBtn.IsEnabled = !checking;
+        UpdateBtn.Content = checking ? "检查中…" : "🔄 更新";
+    }
 
     private void ExportAllBtn_Click(object sender, RoutedEventArgs e)
     {

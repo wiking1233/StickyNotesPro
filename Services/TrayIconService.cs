@@ -23,6 +23,7 @@ public sealed class TrayIconService : IDisposable
     public event Action? HideAllRequested;
     public event Action? OpenDataFolderRequested;
     public event Action? ToggleDarkModeRequested;
+    public event Action? CheckUpdateRequested;
     public event Action? ExitRequested;
 
     public TrayIconService()
@@ -55,6 +56,7 @@ public sealed class TrayIconService : IDisposable
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("打开本地数据文件夹", null, (_, _) => OpenDataFolderRequested?.Invoke());
         menu.Items.Add("切换 夜间 / 日间模式", null, (_, _) => ToggleDarkModeRequested?.Invoke());
+        menu.Items.Add($"检查 GitHub 更新 ({UpdateService.CurrentVersionTag})", null, (_, _) => CheckUpdateRequested?.Invoke());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("退出 StickyNotes Pro", null, (_, _) => ExitRequested?.Invoke());
 

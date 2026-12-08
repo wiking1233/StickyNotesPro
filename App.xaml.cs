@@ -67,6 +67,7 @@ public partial class App : WpfApplication
             onOpenDataFolder: OpenDataFolder,
             onExportAll: dir => _storage.ExportAllMarkdown(dir),
             onToggleDarkMode: ToggleDarkMode,
+            onCheckUpdate: () => _ = CheckForUpdatesAsync(),
             isDarkMode: _settings.IsDarkMode);
 
         SetupTray();
@@ -130,6 +131,7 @@ public partial class App : WpfApplication
         _tray.HideAllRequested += () => Dispatcher.Invoke(HideAllNotes);
         _tray.OpenDataFolderRequested += () => Dispatcher.Invoke(OpenDataFolder);
         _tray.ToggleDarkModeRequested += () => Dispatcher.Invoke(ToggleDarkMode);
+        _tray.CheckUpdateRequested += () => Dispatcher.Invoke(() => _ = CheckForUpdatesAsync());
         _tray.ExitRequested += () => Dispatcher.Invoke(ExitApplication);
     }
 
@@ -269,6 +271,67 @@ public partial class App : WpfApplication
         _manager.Topmost = true;
         _manager.Activate();
         _manager.Topmost = false;
+    }
+
+    private bool _checkingUpdate = false;
+
+    private async System.Threading.Tasks.Task CheckForUpdatesAsync()
+    {
+        if (_checkingUpdate) return;
+        _checkingUpdate = true;
+        _manager?.SetUpdateCheckingState(true);
+
+        try
+        {
+            var latest = await UpdateService.CheckLatestReleaseAsync();
+            if (latest.ParsedVersion <= UpdateService.CurrentVersion)
+            {
+                WpfMessageBox.Show(
+                    $"当前已是最新版本（{UpdateService.CurrentVersionTag}），无需更新。",
+                    "检查更新",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return;
+            }
+
+            var notesPreview = string.IsNullOrWhiteSpace(latest.Notes)
+                ? "包含最新功能优化与修复。"
+                : (latest.Notes.Length > 300 ? latest.Notes[..300] + "…" : latest.Notes);
+
+            var confirm = WpfMessageBox.Show(
+                $"发现 GitHub 新版本：{latest.TagName}（当前 {UpdateService.CurrentVersionTag}）\n\n更新说明：\n{notesPreview}\n\n是否立即下载并自动更新？（不会影响你的便签与图片数据）",
+                "发现新版本",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+
+            if (confirm != MessageBoxResult.Yes) return;
+
+            var batPath = await UpdateService.DownloadAndPrepareUpdateScriptAsync(latest);
+            _storage.SaveAll(_notes);
+            UpdateService.LaunchUpdateScript(batPath);
+            ExitApplication();
+        }
+        catch (Exception ex)
+        {
+            var openPage = WpfMessageBox.Show(
+                $"检查或下载 GitHub 更新失败：\n{ex.Message}\n\n是否打开浏览器前往 GitHub Releases 页面手动查看？",
+                "更新检查失败",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning);
+            if (openPage == MessageBoxResult.Yes)
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo("https://github.com/wiking1233/StickyNotesPro/releases") { UseShellExecute = true });
+                }
+                catch { }
+            }
+        }
+        finally
+        {
+            _checkingUpdate = false;
+            _manager?.SetUpdateCheckingState(false);
+        }
     }
 
     private void ToggleDarkMode()

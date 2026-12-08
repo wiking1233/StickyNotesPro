@@ -112,7 +112,8 @@
                     <Button x:Name="ShowAllBtn" Style="{StaticResource GhostBtn}" Content="全部显示" Click="ShowAllBtn_Click" Margin="0,0,6,0"/>
                     <Button x:Name="HideAllBtn" Style="{StaticResource GhostBtn}" Content="全部隐藏" Click="HideAllBtn_Click" Margin="0,0,6,0"/>
                     <Button x:Name="ExportAllBtn" Style="{StaticResource GhostBtn}" Content="导出 MD" Click="ExportAllBtn_Click" Margin="0,0,6,0"/>
-                    <Button x:Name="OpenFolderBtn" Style="{StaticResource GhostBtn}" Content="📂 数据" Click="OpenFolderBtn_Click"/>
+                    <Button x:Name="OpenFolderBtn" Style="{StaticResource GhostBtn}" Content="📂 数据" Click="OpenFolderBtn_Click" Margin="0,0,6,0"/>
+                    <Button x:Name="UpdateBtn" Style="{StaticResource GhostBtn}" Content="🔄 更新" ToolTip="从 GitHub 检查并同步最新版本" Click="UpdateBtn_Click"/>
                 </StackPanel>
             </Grid>
         </Border>
