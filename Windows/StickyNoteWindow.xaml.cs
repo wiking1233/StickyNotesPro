@@ -754,6 +754,31 @@ public partial class StickyNoteWindow : Window
     {
         try
         {
+            // 1. Native PNG stream on clipboard (preserves true transparency when present)
+            if (WpfClipboard.ContainsData("PNG"))
+            {
+                if (WpfClipboard.GetData("PNG") is MemoryStream pngStream && pngStream.Length > 0)
+                {
+                    pngStream.Position = 0;
+                    var relPath = _storage.SaveRawPngStream(pngStream);
+                    InsertMarkdownImages(new[] { relPath });
+                    return true;
+                }
+            }
+
+            // 2. WinForms GDI+ clipboard image (avoids WPF's Alpha=0 CF_DIB bug)
+            if (System.Windows.Forms.Clipboard.ContainsImage())
+            {
+                using var gdiImg = System.Windows.Forms.Clipboard.GetImage();
+                if (gdiImg != null)
+                {
+                    var relPath = _storage.SaveDrawingImage(gdiImg);
+                    InsertMarkdownImages(new[] { relPath });
+                    return true;
+                }
+            }
+
+            // 3. Fallback to WPF BitmapSource with zero-alpha repair
             if (WpfClipboard.ContainsImage())
             {
                 BitmapSource? bmp = WpfClipboard.GetImage();
@@ -765,6 +790,7 @@ public partial class StickyNoteWindow : Window
                 }
             }
 
+            // 4. Copied image files from Explorer
             if (WpfClipboard.ContainsFileDropList())
             {
                 var files = WpfClipboard.GetFileDropList()

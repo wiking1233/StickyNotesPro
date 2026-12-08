@@ -51,13 +51,69 @@ public class NoteStorageService
         var fileName = $"img_{DateTime.Now:yyyyMMdd_HHmmss}_{Guid.NewGuid().ToString("N")[..6]}.png";
         var fullPath = Path.Combine(ImagesDirectory, fileName);
 
+        // Fix WPF Clipboard.GetImage() bug where CF_DIB screenshots have all Alpha bytes = 0
+        BitmapSource toSave = FixZeroAlphaIfNeeded(source);
+
         var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(source));
+        encoder.Frames.Add(BitmapFrame.Create(toSave));
         using (var fs = File.Create(fullPath))
         {
             encoder.Save(fs);
         }
         return $"images/{fileName}";
+    }
+
+    public string SaveDrawingImage(System.Drawing.Image image)
+    {
+        Directory.CreateDirectory(ImagesDirectory);
+        var fileName = $"img_{DateTime.Now:yyyyMMdd_HHmmss}_{Guid.NewGuid().ToString("N")[..6]}.png";
+        var fullPath = Path.Combine(ImagesDirectory, fileName);
+        image.Save(fullPath, System.Drawing.Imaging.ImageFormat.Png);
+        return $"images/{fileName}";
+    }
+
+    public string SaveRawPngStream(Stream pngStream)
+    {
+        Directory.CreateDirectory(ImagesDirectory);
+        var fileName = $"img_{DateTime.Now:yyyyMMdd_HHmmss}_{Guid.NewGuid().ToString("N")[..6]}.png";
+        var fullPath = Path.Combine(ImagesDirectory, fileName);
+        using var fs = File.Create(fullPath);
+        pngStream.CopyTo(fs);
+        return $"images/{fileName}";
+    }
+
+    private static BitmapSource FixZeroAlphaIfNeeded(BitmapSource source)
+    {
+        var formatted = new FormatConvertedBitmap(source, System.Windows.Media.PixelFormats.Bgra32, null, 0);
+        int w = formatted.PixelWidth;
+        int h = formatted.PixelHeight;
+        int stride = w * 4;
+        var pixels = new byte[h * stride];
+        formatted.CopyPixels(pixels, stride, 0);
+
+        bool anyNonZeroAlpha = false;
+        for (int i = 3; i < pixels.Length; i += 4)
+        {
+            if (pixels[i] != 0)
+            {
+                anyNonZeroAlpha = true;
+                break;
+            }
+        }
+
+        if (!anyNonZeroAlpha)
+        {
+            for (int i = 3; i < pixels.Length; i += 4)
+            {
+                pixels[i] = 255;
+            }
+            var fixedBmp = BitmapSource.Create(w, h, source.DpiX, source.DpiY,
+                System.Windows.Media.PixelFormats.Bgra32, null, pixels, stride);
+            fixedBmp.Freeze();
+            return fixedBmp;
+        }
+
+        return source;
     }
 
     public string? SaveImageFile(string sourceFilePath)
