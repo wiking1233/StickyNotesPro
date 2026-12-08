@@ -68,6 +68,7 @@ public partial class App : WpfApplication
             onExportAll: dir => _storage.ExportAllMarkdown(dir),
             onToggleDarkMode: ToggleDarkMode,
             onCheckUpdate: () => _ = CheckForUpdatesAsync(),
+            resolveImagePath: _storage.ResolveImagePath,
             isDarkMode: _settings.IsDarkMode);
 
         SetupTray();

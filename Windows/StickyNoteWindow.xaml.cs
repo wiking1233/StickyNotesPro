@@ -247,25 +247,17 @@ public partial class StickyNoteWindow : Window
         {
             try
             {
-                var bmp = new BitmapImage();
-                bmp.BeginInit();
-                bmp.CacheOption = BitmapCacheOption.OnLoad;
-                bmp.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
-                bmp.UriSource = new Uri(fullPath, UriKind.Absolute);
-                bmp.EndInit();
-                bmp.Freeze();
-
                 var grid = new Grid { Margin = new Thickness(0, 4, 0, 4) };
 
                 var img = new WpfImage
                 {
-                    Source = bmp,
                     MaxWidth = 290,
                     MaxHeight = 240,
                     Stretch = Stretch.Uniform,
                     Cursor = System.Windows.Input.Cursors.Hand,
                     ToolTip = "双击图片或点击右上角 🔍 打开内置看图/编辑器"
                 };
+                AnimatedImageHelper.SetImageSource(img, fullPath);
 
                 var border = new Border
                 {
@@ -942,6 +934,33 @@ public partial class StickyNoteWindow : Window
     {
         try
         {
+            // 1. Copied image/GIF files from Explorer or chat apps FIRST (preserves GIF animation!)
+            if (WpfClipboard.ContainsFileDropList())
+            {
+                var files = WpfClipboard.GetFileDropList()
+                    .Cast<string>()
+                    .Where(NoteStorageService.IsSupportedImageExtension)
+                    .ToList();
+                if (files.Count > 0)
+                {
+                    InsertImageFiles(files);
+                    return true;
+                }
+            }
+
+            // 2. Native GIF stream on clipboard
+            if (WpfClipboard.ContainsData("GIF"))
+            {
+                if (WpfClipboard.GetData("GIF") is MemoryStream gifStream && gifStream.Length > 0)
+                {
+                    gifStream.Position = 0;
+                    var relPath = _storage.SaveRawStream(gifStream, ".gif");
+                    InsertImagesAtCaret(new[] { relPath });
+                    return true;
+                }
+            }
+
+            // 3. Native PNG stream on clipboard
             if (WpfClipboard.ContainsData("PNG"))
             {
                 if (WpfClipboard.GetData("PNG") is MemoryStream pngStream && pngStream.Length > 0)
@@ -953,6 +972,7 @@ public partial class StickyNoteWindow : Window
                 }
             }
 
+            // 4. WinForms GDI+ clipboard image (avoids WPF's Alpha=0 CF_DIB bug)
             if (System.Windows.Forms.Clipboard.ContainsImage())
             {
                 using var gdiImg = System.Windows.Forms.Clipboard.GetImage();
@@ -964,6 +984,7 @@ public partial class StickyNoteWindow : Window
                 }
             }
 
+            // 5. Fallback to WPF BitmapSource
             if (WpfClipboard.ContainsImage())
             {
                 BitmapSource? bmp = WpfClipboard.GetImage();
@@ -971,19 +992,6 @@ public partial class StickyNoteWindow : Window
                 {
                     var relPath = _storage.SaveClipboardImage(bmp);
                     InsertImagesAtCaret(new[] { relPath });
-                    return true;
-                }
-            }
-
-            if (WpfClipboard.ContainsFileDropList())
-            {
-                var files = WpfClipboard.GetFileDropList()
-                    .Cast<string>()
-                    .Where(NoteStorageService.IsSupportedImageExtension)
-                    .ToList();
-                if (files.Count > 0)
-                {
-                    InsertImageFiles(files);
                     return true;
                 }
             }

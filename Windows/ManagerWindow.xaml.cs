@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using StickyNotesPro.Controls;
 using StickyNotesPro.Models;
 using Forms = System.Windows.Forms;
 using WpfButton = System.Windows.Controls.Button;
@@ -16,6 +19,8 @@ namespace StickyNotesPro.Windows;
 
 public partial class ManagerWindow : Window
 {
+    private static readonly Regex CardImageRegex = new(@"!\[([^\]]*)\]\(([^)]+)\)", RegexOptions.Compiled);
+
     private Func<List<NoteItem>> _getNotes = () => new();
     private Action _onNewNote = () => { };
     private Action<NoteItem> _onOpenNote = _ => { };
@@ -27,6 +32,7 @@ public partial class ManagerWindow : Window
     private Func<string, int> _onExportAll = _ => 0;
     private Action _onToggleDarkMode = () => { };
     private Action _onCheckUpdate = () => { };
+    private Func<string, string> _resolveImagePath = p => p;
 
     private string _activeCategory = "ALL"; // ALL, PINNED, TODO, or TAG:<name>
     private string? _activeColorKey = null;
@@ -59,6 +65,7 @@ public partial class ManagerWindow : Window
         Func<string, int> onExportAll,
         Action onToggleDarkMode,
         Action onCheckUpdate,
+        Func<string, string> resolveImagePath,
         bool isDarkMode)
     {
         _getNotes = getNotes;
@@ -72,6 +79,7 @@ public partial class ManagerWindow : Window
         _onExportAll = onExportAll;
         _onToggleDarkMode = onToggleDarkMode;
         _onCheckUpdate = onCheckUpdate;
+        _resolveImagePath = resolveImagePath;
         _isDarkMode = isDarkMode;
 
         UpdateBtn.ToolTip = $"从 GitHub 检查并同步最新版本（当前 {Services.UpdateService.CurrentVersionTag}）";
@@ -403,21 +411,77 @@ public partial class ManagerWindow : Window
         hGrid.Children.Add(actionPanel);
         header.Child = hGrid;
 
-        // Card body preview
+        // Card body preview (strip raw ![图片](...) syntax and show actual thumbnail!)
         var bodyStack = new StackPanel { Margin = new Thickness(10, 8, 10, 4) };
-        var previewText = (note.Content ?? "").Replace("\r\n", "\n").Trim();
-        if (previewText.Length > 140) previewText = previewText[..140] + "…";
+        var rawContent = (note.Content ?? "").Replace("\r\n", "\n");
+        var imgMatches = CardImageRegex.Matches(rawContent);
+        var cleanText = CardImageRegex.Replace(rawContent, "").Trim();
+        cleanText = Regex.Replace(cleanText, @"\n{3,}", "\n\n");
 
-        bodyStack.Children.Add(new TextBlock
+        string? firstImgFullPath = null;
+        foreach (Match m in imgMatches)
         {
-            Text = string.IsNullOrWhiteSpace(previewText) ? "（空便签）" : previewText,
-            Foreground = string.IsNullOrWhiteSpace(previewText) ? theme.MutedForegroundBrush : theme.ForegroundBrush,
-            FontSize = 12,
-            LineHeight = 18,
-            TextWrapping = TextWrapping.Wrap,
-            MaxHeight = 82,
-            TextTrimming = TextTrimming.CharacterEllipsis
-        });
+            var resolved = _resolveImagePath(m.Groups[2].Value.Trim());
+            if (!string.IsNullOrWhiteSpace(resolved) && File.Exists(resolved))
+            {
+                firstImgFullPath = resolved;
+                break;
+            }
+        }
+
+        if (firstImgFullPath != null)
+        {
+            if (!string.IsNullOrWhiteSpace(cleanText))
+            {
+                var snippet = cleanText.Length > 48 ? cleanText[..48] + "…" : cleanText;
+                bodyStack.Children.Add(new TextBlock
+                {
+                    Text = snippet,
+                    Foreground = theme.ForegroundBrush,
+                    FontSize = 11.5,
+                    LineHeight = 16,
+                    TextWrapping = TextWrapping.Wrap,
+                    MaxHeight = 34,
+                    Margin = new Thickness(0, 0, 0, 5),
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+            }
+
+            var thumbImg = new System.Windows.Controls.Image
+            {
+                Height = string.IsNullOrWhiteSpace(cleanText) ? 92 : 60,
+                MaxWidth = 224,
+                Stretch = Stretch.Uniform,
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Left
+            };
+            AnimatedImageHelper.SetImageSource(thumbImg, firstImgFullPath, decodeHeight: 160);
+
+            var thumbBorder = new Border
+            {
+                BorderBrush = theme.BorderBrush,
+                BorderThickness = new Thickness(1),
+                Background = theme.SurfaceBrush,
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(2),
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
+                Child = thumbImg
+            };
+            bodyStack.Children.Add(thumbBorder);
+        }
+        else
+        {
+            var previewText = cleanText.Length > 140 ? cleanText[..140] + "…" : cleanText;
+            bodyStack.Children.Add(new TextBlock
+            {
+                Text = string.IsNullOrWhiteSpace(previewText) ? "（空便签）" : previewText,
+                Foreground = string.IsNullOrWhiteSpace(previewText) ? theme.MutedForegroundBrush : theme.ForegroundBrush,
+                FontSize = 12,
+                LineHeight = 18,
+                TextWrapping = TextWrapping.Wrap,
+                MaxHeight = 82,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+        }
 
         if (note.Tags.Count > 0)
         {

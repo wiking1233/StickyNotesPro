@@ -72,15 +72,18 @@ public class NoteStorageService
         return $"images/{fileName}";
     }
 
-    public string SaveRawPngStream(Stream pngStream)
+    public string SaveRawStream(Stream stream, string extension)
     {
         Directory.CreateDirectory(ImagesDirectory);
-        var fileName = $"img_{DateTime.Now:yyyyMMdd_HHmmss}_{Guid.NewGuid().ToString("N")[..6]}.png";
+        var ext = extension.StartsWith('.') ? extension.ToLowerInvariant() : "." + extension.ToLowerInvariant();
+        var fileName = $"img_{DateTime.Now:yyyyMMdd_HHmmss}_{Guid.NewGuid().ToString("N")[..6]}{ext}";
         var fullPath = Path.Combine(ImagesDirectory, fileName);
         using var fs = File.Create(fullPath);
-        pngStream.CopyTo(fs);
+        stream.CopyTo(fs);
         return $"images/{fileName}";
     }
+
+    public string SaveRawPngStream(Stream pngStream) => SaveRawStream(pngStream, ".png");
 
     private static BitmapSource FixZeroAlphaIfNeeded(BitmapSource source)
     {

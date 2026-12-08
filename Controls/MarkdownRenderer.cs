@@ -274,23 +274,15 @@ public static class MarkdownRenderer
         {
             try
             {
-                var bitmap = new BitmapImage();
-                bitmap.BeginInit();
-                bitmap.CacheOption = BitmapCacheOption.OnLoad;
-                bitmap.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
-                bitmap.UriSource = new Uri(fullPath, UriKind.Absolute);
-                bitmap.EndInit();
-                bitmap.Freeze();
-
                 var img = new WpfImage
                 {
-                    Source = bitmap,
                     Stretch = Stretch.Uniform,
                     MaxHeight = 320,
                     HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
                     Cursor = System.Windows.Input.Cursors.Hand,
                     ToolTip = string.IsNullOrWhiteSpace(alt) ? "点击在内置看图器中缩放/旋转/框选裁剪" : $"{alt}（点击内置查看与编辑）"
                 };
+                AnimatedImageHelper.SetImageSource(img, fullPath);
 
                 var container = new Border
                 {

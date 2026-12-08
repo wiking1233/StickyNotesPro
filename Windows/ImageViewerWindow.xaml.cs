@@ -78,12 +78,15 @@ public partial class ImageViewerWindow : Window
         var bmp = new BitmapImage();
         bmp.BeginInit();
         bmp.CacheOption = BitmapCacheOption.OnLoad;
+        bmp.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
         bmp.UriSource = new Uri(_imagePath, UriKind.Absolute);
         bmp.EndInit();
         bmp.Freeze();
 
         _currentBitmap = bmp;
-        ApplyBitmapToView();
+        Controls.AnimatedImageHelper.SetImageSource(MainImage, _imagePath);
+        UpdateImageDisplaySize();
+        UpdateInfoBar();
     }
 
     private void ApplyBitmapToView()
