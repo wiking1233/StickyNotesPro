@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using StickyNotesPro.Models;
 using WpfBrush = System.Windows.Media.Brush;
 using WpfBrushes = System.Windows.Media.Brushes;
@@ -13,6 +15,7 @@ using WpfColor = System.Windows.Media.Color;
 using WpfFontFamily = System.Windows.Media.FontFamily;
 using WpfCheckBox = System.Windows.Controls.CheckBox;
 using WpfOrientation = System.Windows.Controls.Orientation;
+using WpfImage = System.Windows.Controls.Image;
 
 namespace StickyNotesPro.Controls;
 
@@ -23,12 +26,17 @@ public static class MarkdownRenderer
     private static readonly Regex OrderedRegex = new(@"^(\s*)(\d+)\.\s+(.*)$", RegexOptions.Compiled);
     private static readonly Regex HeadingRegex = new(@"^(#{1,3})\s+(.*)$", RegexOptions.Compiled);
     private static readonly Regex DividerRegex = new(@"^\s*(-{3,}|\*{3,}|_{3,})\s*$", RegexOptions.Compiled);
+    private static readonly Regex ImageLineRegex = new(@"^\s*!\[([^\]]*)\]\(([^)]+)\)\s*$", RegexOptions.Compiled);
 
     private static readonly Regex InlineRegex = new(
         @"(`[^`]+`|==[^=]+==|\*\*[^*]+\*\*|~~[^~]+~~|\*[^*]+\*|\[([^\]]+)\]\((https?://[^\s)]+)\))",
         RegexOptions.Compiled);
 
-    public static StackPanel Render(string? markdown, NoteTheme theme, Action<int, bool> onTodoToggled)
+    public static StackPanel Render(
+        string? markdown,
+        NoteTheme theme,
+        Action<int, bool> onTodoToggled,
+        Func<string, string>? resolveImagePath = null)
     {
         var root = new StackPanel
         {
@@ -95,6 +103,17 @@ public static class MarkdownRenderer
                     Margin = new Thickness(0, 8, 0, 8),
                     Opacity = 0.85
                 });
+                continue;
+            }
+
+            // Image line: ![alt](path)
+            var imgMatch = ImageLineRegex.Match(rawLine);
+            if (imgMatch.Success)
+            {
+                string alt = imgMatch.Groups[1].Value;
+                string rawPath = imgMatch.Groups[2].Value.Trim();
+                string fullPath = resolveImagePath != null ? resolveImagePath(rawPath) : rawPath;
+                root.Children.Add(CreateImageBlock(fullPath, alt, theme));
                 continue;
             }
 
@@ -246,6 +265,76 @@ public static class MarkdownRenderer
         var mark = isChecked ? "x" : " ";
         lines[lineIndex] = $"{m.Groups[1].Value}[{mark}] {m.Groups[3].Value}";
         return string.Join(Environment.NewLine, lines);
+    }
+
+    private static UIElement CreateImageBlock(string fullPath, string alt, NoteTheme theme)
+    {
+        if (!string.IsNullOrWhiteSpace(fullPath) && File.Exists(fullPath))
+        {
+            try
+            {
+                var bitmap = new BitmapImage();
+                bitmap.BeginInit();
+                bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                bitmap.UriSource = new Uri(fullPath, UriKind.Absolute);
+                bitmap.EndInit();
+                bitmap.Freeze();
+
+                var img = new WpfImage
+                {
+                    Source = bitmap,
+                    Stretch = Stretch.Uniform,
+                    MaxHeight = 320,
+                    HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    ToolTip = string.IsNullOrWhiteSpace(alt) ? "点击查看大图" : $"{alt}（点击查看大图）"
+                };
+
+                var container = new Border
+                {
+                    BorderBrush = theme.BorderBrush,
+                    BorderThickness = new Thickness(1),
+                    Background = theme.SurfaceBrush,
+                    CornerRadius = new CornerRadius(8),
+                    Padding = new Thickness(4),
+                    Margin = new Thickness(0, 5, 0, 5),
+                    HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
+                    Child = img
+                };
+
+                container.MouseLeftButtonUp += (_, e) =>
+                {
+                    if (e.ClickCount == 1)
+                    {
+                        try
+                        {
+                            Process.Start(new ProcessStartInfo(fullPath) { UseShellExecute = true });
+                        }
+                        catch { }
+                        e.Handled = true;
+                    }
+                };
+
+                return container;
+            }
+            catch { }
+        }
+
+        return new Border
+        {
+            Background = theme.SurfaceBrush,
+            BorderBrush = theme.BorderBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(8, 5, 8, 5),
+            Margin = new Thickness(0, 4, 0, 4),
+            Child = new TextBlock
+            {
+                Text = $"🖼 图片未找到：{(string.IsNullOrWhiteSpace(alt) ? Path.GetFileName(fullPath) : alt)}",
+                Foreground = theme.MutedForegroundBrush,
+                FontSize = 12
+            }
+        };
     }
 
     private static Border CreateCodeBlock(string code, NoteTheme theme)

@@ -182,6 +182,7 @@ public partial class App : WpfApplication
         {
             var win = new StickyNoteWindow(
                 note,
+                storage: _storage,
                 globalDarkMode: _settings.IsDarkMode,
                 onChanged: _ => SaveAllAndRefresh(),
                 onNewNote: CreateAndShowNewNote,

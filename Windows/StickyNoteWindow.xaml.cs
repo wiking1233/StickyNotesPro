@@ -1,14 +1,22 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using StickyNotesPro.Controls;
 using StickyNotesPro.Models;
+using StickyNotesPro.Services;
 using WpfButton = System.Windows.Controls.Button;
+using WpfClipboard = System.Windows.Clipboard;
+using WpfDataFormats = System.Windows.DataFormats;
+using WpfDragDropEffects = System.Windows.DragDropEffects;
+using WpfDragEventArgs = System.Windows.DragEventArgs;
 using WpfKeyEventArgs = System.Windows.Input.KeyEventArgs;
 
 namespace StickyNotesPro.Windows;
@@ -17,6 +25,7 @@ public partial class StickyNoteWindow : Window
 {
     public NoteItem Note { get; }
 
+    private readonly NoteStorageService _storage;
     private readonly Action<NoteItem> _onChanged;
     private readonly Action _onNewNote;
     private readonly Action<NoteItem> _onHidden;
@@ -28,6 +37,7 @@ public partial class StickyNoteWindow : Window
 
     public StickyNoteWindow(
         NoteItem note,
+        NoteStorageService storage,
         bool globalDarkMode,
         Action<NoteItem> onChanged,
         Action onNewNote,
@@ -36,6 +46,7 @@ public partial class StickyNoteWindow : Window
     {
         InitializeComponent();
         Note = note;
+        _storage = storage;
         _globalDarkMode = globalDarkMode;
         _onChanged = onChanged;
         _onNewNote = onNewNote;
@@ -188,7 +199,7 @@ public partial class StickyNoteWindow : Window
         ToggleDarkModePopupBtn.Content = _globalDarkMode ? "☀ 切换为日间模式" : "🌙 开启全局夜间模式";
 
         foreach (var btn in new[] { EditTitleBtn, PinBtn, ModeBtn, OpacityBtn, ColorBtn, RollBtn, NewBtn, CloseBtn,
-                                    InsertTodoBtn, InsertHighlightBtn, InsertBoldBtn, InsertHeadingBtn, InsertCodeBtn, TagEditBtn })
+                                    InsertTodoBtn, InsertHighlightBtn, InsertBoldBtn, InsertHeadingBtn, InsertCodeBtn, InsertImageBtn, TagEditBtn })
         {
             btn.Foreground = theme.ForegroundBrush;
         }
@@ -262,16 +273,20 @@ public partial class StickyNoteWindow : Window
     private void RenderMarkdown()
     {
         var theme = CurrentTheme;
-        PreviewHost.Content = MarkdownRenderer.Render(Note.Content, theme, (lineIndex, isChecked) =>
-        {
-            Note.Content = MarkdownRenderer.ToggleTodoLine(Note.Content, lineIndex, isChecked);
-            _initializing = true;
-            EditorBox.Text = Note.Content;
-            _initializing = false;
-            RenderMarkdown();
-            UpdateStatusText();
-            TriggerSave();
-        });
+        PreviewHost.Content = MarkdownRenderer.Render(
+            Note.Content,
+            theme,
+            (lineIndex, isChecked) =>
+            {
+                Note.Content = MarkdownRenderer.ToggleTodoLine(Note.Content, lineIndex, isChecked);
+                _initializing = true;
+                EditorBox.Text = Note.Content;
+                _initializing = false;
+                RenderMarkdown();
+                UpdateStatusText();
+                TriggerSave();
+            },
+            _storage.ResolveImagePath);
     }
 
     private void RenderTags()
@@ -410,6 +425,13 @@ public partial class StickyNoteWindow : Window
         {
             WrapSelection("==", "==", "高亮内容");
             e.Handled = true;
+        }
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.V)
+        {
+            if (TitleBox.Visibility != Visibility.Visible && TryPasteImageFromClipboard())
+            {
+                e.Handled = true;
+            }
         }
         else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.S)
         {
@@ -612,6 +634,125 @@ public partial class StickyNoteWindow : Window
 
     private void InsertCodeBtn_Click(object sender, RoutedEventArgs e) =>
         WrapSelection("```\n", "\n```", "代码内容");
+
+    private void InsertImageBtn_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "选择要插入的图片",
+            Filter = "图片文件|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp|所有文件|*.*",
+            Multiselect = true
+        };
+        if (dlg.ShowDialog() == true)
+        {
+            InsertImageFiles(dlg.FileNames);
+        }
+    }
+
+    private bool TryPasteImageFromClipboard()
+    {
+        try
+        {
+            if (WpfClipboard.ContainsImage())
+            {
+                BitmapSource? bmp = WpfClipboard.GetImage();
+                if (bmp != null)
+                {
+                    var relPath = _storage.SaveClipboardImage(bmp);
+                    InsertMarkdownImages(new[] { relPath });
+                    return true;
+                }
+            }
+
+            if (WpfClipboard.ContainsFileDropList())
+            {
+                var files = WpfClipboard.GetFileDropList()
+                    .Cast<string>()
+                    .Where(NoteStorageService.IsSupportedImageExtension)
+                    .ToList();
+                if (files.Count > 0)
+                {
+                    InsertImageFiles(files);
+                    return true;
+                }
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    private void InsertImageFiles(IEnumerable<string> filePaths)
+    {
+        var relPaths = new List<string>();
+        foreach (var fp in filePaths)
+        {
+            var rel = _storage.SaveImageFile(fp);
+            if (!string.IsNullOrEmpty(rel))
+                relPaths.Add(rel);
+        }
+        if (relPaths.Count > 0)
+        {
+            InsertMarkdownImages(relPaths);
+        }
+    }
+
+    private void InsertMarkdownImages(IEnumerable<string> relativePaths)
+    {
+        var snippet = string.Join(Environment.NewLine, relativePaths.Select(p => $"![图片]({p})"));
+
+        if (Note.IsPreviewMode)
+        {
+            var sep = string.IsNullOrWhiteSpace(Note.Content) ? "" : Environment.NewLine + Environment.NewLine;
+            Note.Content = (Note.Content ?? "").TrimEnd() + sep + snippet;
+            _initializing = true;
+            EditorBox.Text = Note.Content;
+            _initializing = false;
+            RenderMarkdown();
+            UpdateStatusText();
+            TriggerSave();
+        }
+        else
+        {
+            EditorBox.Focus();
+            int caret = EditorBox.CaretIndex;
+            string prefix = (caret > 0 && EditorBox.Text[caret - 1] != '\n') ? Environment.NewLine : "";
+            string suffix = Environment.NewLine;
+            InsertAtCaret(prefix + snippet + suffix);
+        }
+    }
+
+    private void Window_DragOver(object sender, WpfDragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(WpfDataFormats.FileDrop))
+        {
+            var files = e.Data.GetData(WpfDataFormats.FileDrop) as string[];
+            if (files != null && files.Any(NoteStorageService.IsSupportedImageExtension))
+            {
+                e.Effects = WpfDragDropEffects.Copy;
+                e.Handled = true;
+                return;
+            }
+        }
+        e.Effects = WpfDragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void Window_Drop(object sender, WpfDragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(WpfDataFormats.FileDrop))
+        {
+            var files = e.Data.GetData(WpfDataFormats.FileDrop) as string[];
+            if (files != null)
+            {
+                var images = files.Where(NoteStorageService.IsSupportedImageExtension).ToList();
+                if (images.Count > 0)
+                {
+                    InsertImageFiles(images);
+                    e.Handled = true;
+                }
+            }
+        }
+    }
 
     private void TagEditBtn_Click(object sender, RoutedEventArgs e)
     {

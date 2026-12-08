@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Windows.Media.Imaging;
 using StickyNotesPro.Models;
 
 namespace StickyNotesPro.Services;
@@ -19,6 +20,7 @@ public class NoteStorageService
 
     public string DataDirectory { get; }
     public string MarkdownDirectory { get; }
+    public string ImagesDirectory { get; }
     public string JsonPath { get; }
     public string SettingsPath { get; }
 
@@ -27,11 +29,56 @@ public class NoteStorageService
         var baseDir = AppContext.BaseDirectory;
         DataDirectory = Path.Combine(baseDir, "data");
         MarkdownDirectory = Path.Combine(DataDirectory, "markdown");
+        ImagesDirectory = Path.Combine(DataDirectory, "images");
         JsonPath = Path.Combine(DataDirectory, "notes.json");
         SettingsPath = Path.Combine(DataDirectory, "settings.json");
 
         Directory.CreateDirectory(DataDirectory);
         Directory.CreateDirectory(MarkdownDirectory);
+        Directory.CreateDirectory(ImagesDirectory);
+    }
+
+    public static bool IsSupportedImageExtension(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        var ext = Path.GetExtension(path).ToLowerInvariant();
+        return ext is ".png" or ".jpg" or ".jpeg" or ".gif" or ".bmp" or ".webp";
+    }
+
+    public string SaveClipboardImage(BitmapSource source)
+    {
+        Directory.CreateDirectory(ImagesDirectory);
+        var fileName = $"img_{DateTime.Now:yyyyMMdd_HHmmss}_{Guid.NewGuid().ToString("N")[..6]}.png";
+        var fullPath = Path.Combine(ImagesDirectory, fileName);
+
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(source));
+        using (var fs = File.Create(fullPath))
+        {
+            encoder.Save(fs);
+        }
+        return $"images/{fileName}";
+    }
+
+    public string? SaveImageFile(string sourceFilePath)
+    {
+        if (!File.Exists(sourceFilePath) || !IsSupportedImageExtension(sourceFilePath))
+            return null;
+
+        Directory.CreateDirectory(ImagesDirectory);
+        var ext = Path.GetExtension(sourceFilePath).ToLowerInvariant();
+        var fileName = $"img_{DateTime.Now:yyyyMMdd_HHmmss}_{Guid.NewGuid().ToString("N")[..6]}{ext}";
+        var fullPath = Path.Combine(ImagesDirectory, fileName);
+        File.Copy(sourceFilePath, fullPath, overwrite: true);
+        return $"images/{fileName}";
+    }
+
+    public string ResolveImagePath(string relativeOrFullPath)
+    {
+        var cleaned = (relativeOrFullPath ?? "").Trim().Trim('<', '>');
+        if (Path.IsPathRooted(cleaned)) return cleaned;
+        cleaned = cleaned.Replace('/', Path.DirectorySeparatorChar).TrimStart('.', Path.DirectorySeparatorChar);
+        return Path.Combine(DataDirectory, cleaned);
     }
 
     public AppSettings LoadSettings()

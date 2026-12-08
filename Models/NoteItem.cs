@@ -56,6 +56,8 @@ public class NoteItem
             if (line.StartsWith("```") || Regex.IsMatch(line, @"^[-*_]{3,}$")) continue;
 
             // Strip markdown syntax markers
+            if (Regex.IsMatch(line, @"^!\[[^\]]*\]\([^\)]+\)$")) continue;
+            line = Regex.Replace(line, @"!\[([^\]]*)\]\([^\)]+\)", "");
             line = Regex.Replace(line, @"^#{1,6}\s*", "");
             line = Regex.Replace(line, @"^[-*+]\s+\[[ xX]\]\s*", "");
             line = Regex.Replace(line, @"^[-*+]\s+", "");

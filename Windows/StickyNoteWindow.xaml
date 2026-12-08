@@ -6,6 +6,9 @@
         Background="Transparent"
         ResizeMode="CanResizeWithGrip"
         ShowInTaskbar="False"
+        AllowDrop="True"
+        DragOver="Window_DragOver"
+        Drop="Window_Drop"
         MinWidth="260"
         MinHeight="46"
         FontFamily="Microsoft YaHei UI, Segoe UI, sans-serif">
@@ -193,6 +196,8 @@
                                     ToolTip="插入标题" Click="InsertHeadingBtn_Click"/>
                             <Button x:Name="InsertCodeBtn" Style="{StaticResource MiniToolBtnStyle}" Content="&lt;/&gt;"
                                     ToolTip="插入代码块" Click="InsertCodeBtn_Click"/>
+                            <Button x:Name="InsertImageBtn" Style="{StaticResource MiniToolBtnStyle}" Content="🖼"
+                                    ToolTip="插入图片（也支持直接 Ctrl+V 粘贴截图或拖入图片）" Click="InsertImageBtn_Click"/>
                             <Button x:Name="TagEditBtn" Style="{StaticResource MiniToolBtnStyle}" Content="🏷 标签"
                                     ToolTip="编辑分类标签" Click="TagEditBtn_Click"/>
                         </StackPanel>
