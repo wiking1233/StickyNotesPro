@@ -703,7 +703,7 @@ public partial class StickyNoteWindow : Window
             WrapSelection("==", "==", "高亮内容");
             e.Handled = true;
         }
-        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.V && Note.IsPreviewMode)
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.V)
         {
             if (TitleBox.Visibility != Visibility.Visible && TryPasteImageFromClipboard())
             {
