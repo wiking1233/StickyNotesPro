@@ -228,12 +228,16 @@ public partial class ManagerWindow : Window
         var clearBtn = new WpfButton
         {
             Content = "全色",
-            FontSize = 11,
-            Padding = new Thickness(6, 2, 6, 2),
+            FontSize = 11.5,
+            Padding = new Thickness(8, 3, 8, 3),
             Margin = new Thickness(0, 0, 6, 0),
             Cursor = System.Windows.Input.Cursors.Hand,
-            Background = _activeColorKey == null ? new WpfBrush(WpfColor.FromRgb(226, 232, 240)) : System.Windows.Media.Brushes.Transparent,
-            Foreground = new WpfBrush(WpfColor.FromRgb(71, 85, 105)),
+            Background = _activeColorKey == null
+                ? (_isDarkMode ? new WpfBrush(WpfColor.FromRgb(51, 59, 74)) : new WpfBrush(WpfColor.FromRgb(226, 232, 240)))
+                : System.Windows.Media.Brushes.Transparent,
+            Foreground = _isDarkMode
+                ? new WpfBrush(WpfColor.FromRgb(218, 226, 238))
+                : new WpfBrush(WpfColor.FromRgb(71, 85, 105)),
             BorderThickness = new Thickness(0)
         };
         clearBtn.Click += (_, _) =>
