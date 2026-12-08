@@ -264,7 +264,7 @@ public partial class StickyNoteWindow : Window
                     MaxHeight = 240,
                     Stretch = Stretch.Uniform,
                     Cursor = System.Windows.Input.Cursors.Hand,
-                    ToolTip = "点击打开内置看图器（缩放 / 旋转 / 翻转 / 框选裁剪）"
+                    ToolTip = "双击图片或点击右上角 🔍 打开内置看图/编辑器"
                 };
 
                 var border = new Border
@@ -276,10 +276,41 @@ public partial class StickyNoteWindow : Window
                     Padding = new Thickness(3),
                     Child = img
                 };
-                border.MouseLeftButtonUp += (_, e) =>
+                // Use PreviewMouseLeftButtonDown so RichTextBox selection doesn't swallow double-click
+                border.PreviewMouseLeftButtonDown += (_, e) =>
                 {
-                    OpenImageViewer(fullPath);
+                    if (e.ClickCount >= 2)
+                    {
+                        OpenImageViewer(fullPath);
+                        e.Handled = true;
+                    }
+                };
+
+                var overlayPanel = new StackPanel
+                {
+                    Orientation = System.Windows.Controls.Orientation.Horizontal,
+                    HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(0, 6, 6, 0)
+                };
+
+                var viewBtn = new WpfButton
+                {
+                    Content = "🔍",
+                    Width = 22,
+                    Height = 20,
+                    FontSize = 10,
+                    Foreground = System.Windows.Media.Brushes.White,
+                    Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(190, 20, 24, 30)),
+                    BorderThickness = new Thickness(0),
+                    Margin = new Thickness(0, 0, 4, 0),
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    ToolTip = "打开内置看图/编辑器（缩放 / 旋转 / 翻转 / 框选裁剪）"
+                };
+                viewBtn.Click += (_, e) =>
+                {
                     e.Handled = true;
+                    OpenImageViewer(fullPath);
                 };
 
                 var delBtn = new WpfButton
@@ -289,17 +320,17 @@ public partial class StickyNoteWindow : Window
                     Height = 20,
                     FontSize = 10.5,
                     Foreground = System.Windows.Media.Brushes.White,
-                    Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(185, 20, 24, 30)),
+                    Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(190, 20, 24, 30)),
                     BorderThickness = new Thickness(0),
-                    HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
-                    VerticalAlignment = VerticalAlignment.Top,
-                    Margin = new Thickness(0, 6, 6, 0),
                     Cursor = System.Windows.Input.Cursors.Hand,
                     ToolTip = "删除此图片"
                 };
 
+                overlayPanel.Children.Add(viewBtn);
+                overlayPanel.Children.Add(delBtn);
+
                 grid.Children.Add(border);
-                grid.Children.Add(delBtn);
+                grid.Children.Add(overlayPanel);
 
                 var container = new InlineUIContainer(grid)
                 {
