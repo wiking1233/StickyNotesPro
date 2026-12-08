@@ -2,11 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using StickyNotesPro.Controls;
@@ -17,12 +20,15 @@ using WpfClipboard = System.Windows.Clipboard;
 using WpfDataFormats = System.Windows.DataFormats;
 using WpfDragDropEffects = System.Windows.DragDropEffects;
 using WpfDragEventArgs = System.Windows.DragEventArgs;
+using WpfImage = System.Windows.Controls.Image;
 using WpfKeyEventArgs = System.Windows.Input.KeyEventArgs;
 
 namespace StickyNotesPro.Windows;
 
 public partial class StickyNoteWindow : Window
 {
+    private static readonly Regex MarkdownImageRegex = new(@"!\[([^\]]*)\]\(([^)]+)\)", RegexOptions.Compiled);
+
     public NoteItem Note { get; }
 
     private readonly NoteStorageService _storage;
@@ -32,6 +38,7 @@ public partial class StickyNoteWindow : Window
     private readonly Action _onToggleGlobalDarkMode;
     private readonly DispatcherTimer _saveTimer;
     private bool _initializing = true;
+    private bool _syncingEditor = false;
     private bool _globalDarkMode = false;
     private double _expandedHeight = 360;
 
@@ -53,7 +60,6 @@ public partial class StickyNoteWindow : Window
         _onHidden = onHidden;
         _onToggleGlobalDarkMode = onToggleGlobalDarkMode;
 
-        // Treat pre-existing non-empty titles as custom so imported notes keep their organized titles
         if (!string.IsNullOrWhiteSpace(Note.Title) && !Note.IsCustomTitle)
         {
             Note.IsCustomTitle = true;
@@ -70,6 +76,9 @@ public partial class StickyNoteWindow : Window
         BuildColorPalette();
         LoadFromNote();
 
+        // Intercept paste on RichTextBox so images embed inline & text pastes cleanly without foreign formatting
+        System.Windows.DataObject.AddPastingHandler(EditorBox, EditorBox_OnPaste);
+
         LocationChanged += (_, _) => SaveBounds();
         SizeChanged += (_, _) => SaveBounds();
         PreviewKeyDown += StickyNoteWindow_PreviewKeyDown;
@@ -81,7 +90,10 @@ public partial class StickyNoteWindow : Window
     {
         _globalDarkMode = isDark;
         ApplyTheme();
-        if (Note.IsPreviewMode) RenderMarkdown();
+        if (Note.IsPreviewMode)
+            RenderMarkdown();
+        else
+            LoadMarkdownIntoRichEditor(Note.Content);
         RenderTags();
     }
 
@@ -107,13 +119,13 @@ public partial class StickyNoteWindow : Window
 
         TitleDisplay.Text = Note.DisplayTitle;
         TitleBox.Text = Note.Title;
-        EditorBox.Text = Note.Content;
         Topmost = Note.IsTopmost;
         Opacity = Math.Clamp(Note.Opacity, 0.35, 1.0);
         OpacitySlider.Value = Opacity;
         OpacityLabel.Text = $"{(int)Math.Round(Opacity * 100)}%";
 
         ApplyTheme();
+        LoadMarkdownIntoRichEditor(Note.Content);
         ApplyPinState();
         ApplyModeState();
         ApplyRolledState();
@@ -126,18 +138,230 @@ public partial class StickyNoteWindow : Window
         _initializing = true;
         TitleDisplay.Text = Note.DisplayTitle;
         TitleBox.Text = Note.Title;
-        if (EditorBox.Text != Note.Content)
-        {
-            EditorBox.Text = Note.Content;
-        }
         Topmost = Note.IsTopmost;
         ApplyTheme();
+        LoadMarkdownIntoRichEditor(Note.Content);
         ApplyPinState();
         RenderTags();
         if (Note.IsPreviewMode) RenderMarkdown();
         UpdateStatusText();
         _initializing = false;
     }
+
+    // ==================== RichTextBox <-> Markdown Bidirectional Engine ====================
+
+    private void LoadMarkdownIntoRichEditor(string? content)
+    {
+        _syncingEditor = true;
+        try
+        {
+            var doc = new FlowDocument
+            {
+                PagePadding = new Thickness(2),
+                FontFamily = EditorBox.FontFamily,
+                FontSize = EditorBox.FontSize,
+                Foreground = CurrentTheme.ForegroundBrush
+            };
+
+            var normalized = (content ?? "").Replace("\r\n", "\n");
+            var lines = normalized.Split('\n');
+
+            foreach (var line in lines)
+            {
+                var para = new Paragraph
+                {
+                    Margin = new Thickness(0, 1.5, 0, 1.5),
+                    LineHeight = 21
+                };
+
+                int lastIdx = 0;
+                foreach (Match m in MarkdownImageRegex.Matches(line))
+                {
+                    if (m.Index > lastIdx)
+                    {
+                        para.Inlines.Add(new Run(line[lastIdx..m.Index]));
+                    }
+
+                    string relPath = m.Groups[2].Value.Trim();
+                    para.Inlines.Add(CreateEmbeddedImageContainer(relPath));
+                    lastIdx = m.Index + m.Length;
+                }
+
+                if (lastIdx < line.Length)
+                {
+                    para.Inlines.Add(new Run(line[lastIdx..]));
+                }
+
+                doc.Blocks.Add(para);
+            }
+
+            if (doc.Blocks.Count == 0)
+            {
+                doc.Blocks.Add(new Paragraph { Margin = new Thickness(0, 1.5, 0, 1.5), LineHeight = 21 });
+            }
+
+            EditorBox.Document = doc;
+        }
+        finally
+        {
+            _syncingEditor = false;
+        }
+    }
+
+    private string SerializeRichEditorToMarkdown()
+    {
+        var lines = new List<string>();
+        foreach (var block in EditorBox.Document.Blocks)
+        {
+            if (block is Paragraph p)
+            {
+                var sb = new StringBuilder();
+                foreach (var inline in p.Inlines)
+                {
+                    if (inline is Run r)
+                    {
+                        sb.Append(r.Text);
+                    }
+                    else if (inline is LineBreak)
+                    {
+                        sb.Append('\n');
+                    }
+                    else if (inline is InlineUIContainer container && container.Tag is string relPath)
+                    {
+                        sb.Append($"![图片]({relPath})");
+                    }
+                }
+                lines.Add(sb.ToString());
+            }
+        }
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    private InlineUIContainer CreateEmbeddedImageContainer(string relativePath)
+    {
+        var theme = CurrentTheme;
+        var fullPath = _storage.ResolveImagePath(relativePath);
+
+        UIElement visual;
+        if (!string.IsNullOrWhiteSpace(fullPath) && File.Exists(fullPath))
+        {
+            try
+            {
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
+                bmp.UriSource = new Uri(fullPath, UriKind.Absolute);
+                bmp.EndInit();
+                bmp.Freeze();
+
+                var grid = new Grid { Margin = new Thickness(0, 4, 0, 4) };
+
+                var img = new WpfImage
+                {
+                    Source = bmp,
+                    MaxWidth = 290,
+                    MaxHeight = 240,
+                    Stretch = Stretch.Uniform,
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    ToolTip = "点击打开内置看图器（缩放 / 旋转 / 翻转 / 框选裁剪）"
+                };
+
+                var border = new Border
+                {
+                    BorderBrush = theme.BorderBrush,
+                    BorderThickness = new Thickness(1),
+                    Background = theme.SurfaceBrush,
+                    CornerRadius = new CornerRadius(8),
+                    Padding = new Thickness(3),
+                    Child = img
+                };
+                border.MouseLeftButtonUp += (_, e) =>
+                {
+                    OpenImageViewer(fullPath);
+                    e.Handled = true;
+                };
+
+                var delBtn = new WpfButton
+                {
+                    Content = "✕",
+                    Width = 20,
+                    Height = 20,
+                    FontSize = 10.5,
+                    Foreground = System.Windows.Media.Brushes.White,
+                    Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(185, 20, 24, 30)),
+                    BorderThickness = new Thickness(0),
+                    HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(0, 6, 6, 0),
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    ToolTip = "删除此图片"
+                };
+
+                grid.Children.Add(border);
+                grid.Children.Add(delBtn);
+
+                var container = new InlineUIContainer(grid)
+                {
+                    Tag = relativePath,
+                    BaselineAlignment = BaselineAlignment.Bottom
+                };
+
+                delBtn.Click += (_, e) =>
+                {
+                    e.Handled = true;
+                    if (container.Parent is Paragraph parentPara)
+                    {
+                        parentPara.Inlines.Remove(container);
+                        SyncFromEditor();
+                    }
+                };
+
+                return container;
+            }
+            catch { }
+        }
+
+        visual = new Border
+        {
+            Background = theme.SurfaceBrush,
+            BorderBrush = theme.BorderBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(8, 4, 8, 4),
+            Margin = new Thickness(0, 3, 0, 3),
+            Child = new TextBlock
+            {
+                Text = $"🖼 图片未找到：{Path.GetFileName(fullPath)}",
+                Foreground = theme.MutedForegroundBrush,
+                FontSize = 12
+            }
+        };
+
+        return new InlineUIContainer(visual)
+        {
+            Tag = relativePath,
+            BaselineAlignment = BaselineAlignment.Bottom
+        };
+    }
+
+    private void SyncFromEditor()
+    {
+        if (_initializing || _syncingEditor) return;
+        Note.Content = SerializeRichEditorToMarkdown();
+
+        if (!Note.IsCustomTitle)
+        {
+            var autoTitle = NoteItem.SummarizeTitleFromContent(Note.Content);
+            Note.Title = autoTitle == "新便签" ? "" : autoTitle;
+            TitleDisplay.Text = Note.DisplayTitle;
+        }
+
+        UpdateStatusText();
+        TriggerSave();
+    }
+
+    // ==================== Theme & UI State ====================
 
     private void BuildColorPalette()
     {
@@ -169,7 +393,10 @@ public partial class StickyNoteWindow : Window
             {
                 Note.ColorKey = theme.Key;
                 ApplyTheme();
-                if (Note.IsPreviewMode) RenderMarkdown();
+                if (Note.IsPreviewMode)
+                    RenderMarkdown();
+                else
+                    LoadMarkdownIntoRichEditor(Note.Content);
                 RenderTags();
                 TriggerSave();
                 ColorPopup.IsOpen = false;
@@ -194,6 +421,10 @@ public partial class StickyNoteWindow : Window
 
         EditorBox.Foreground = theme.ForegroundBrush;
         EditorBox.CaretBrush = theme.ForegroundBrush;
+        if (EditorBox.Document != null)
+        {
+            EditorBox.Document.Foreground = theme.ForegroundBrush;
+        }
         StatusText.Foreground = theme.MutedForegroundBrush;
 
         ToggleDarkModePopupBtn.Content = _globalDarkMode ? "☀ 切换为日间模式" : "🌙 开启全局夜间模式";
@@ -220,7 +451,6 @@ public partial class StickyNoteWindow : Window
         if (Note.IsPreviewMode)
         {
             EditorBox.Visibility = Visibility.Collapsed;
-            EditImageStripScroll.Visibility = Visibility.Collapsed;
             PreviewScroll.Visibility = Visibility.Visible;
             ModeBtn.Content = "✏";
             ModeBtn.ToolTip = "切换到编辑模式 (Ctrl+E)";
@@ -242,7 +472,7 @@ public partial class StickyNoteWindow : Window
             InsertBoldBtn.Visibility = Visibility.Visible;
             InsertHeadingBtn.Visibility = Visibility.Visible;
             InsertCodeBtn.Visibility = Visibility.Visible;
-            RenderEditImageStrip();
+            LoadMarkdownIntoRichEditor(Note.Content);
         }
     }
 
@@ -281,7 +511,7 @@ public partial class StickyNoteWindow : Window
                 if (Note.IsPreviewMode)
                     RenderMarkdown();
                 else
-                    RenderEditImageStrip();
+                    LoadMarkdownIntoRichEditor(Note.Content);
             });
         });
         viewer.Owner = this;
@@ -297,9 +527,6 @@ public partial class StickyNoteWindow : Window
             (lineIndex, isChecked) =>
             {
                 Note.Content = MarkdownRenderer.ToggleTodoLine(Note.Content, lineIndex, isChecked);
-                _initializing = true;
-                EditorBox.Text = Note.Content;
-                _initializing = false;
                 RenderMarkdown();
                 UpdateStatusText();
                 TriggerSave();
@@ -343,8 +570,15 @@ public partial class StickyNoteWindow : Window
     private void UpdateStatusText()
     {
         var (done, total) = Note.TodoProgress;
-        int chars = (Note.Content ?? "").Length;
-        StatusText.Text = total > 0 ? $"✓ {done}/{total}  ·  {chars}字" : $"{chars}字";
+        var textOnly = MarkdownImageRegex.Replace(Note.Content ?? "", "");
+        int imgCount = MarkdownImageRegex.Matches(Note.Content ?? "").Count;
+        int chars = textOnly.Trim().Length;
+
+        var parts = new List<string>();
+        if (total > 0) parts.Add($"✓ {done}/{total}");
+        if (imgCount > 0) parts.Add($"🖼 {imgCount}");
+        parts.Add($"{chars}字");
+        StatusText.Text = string.Join(" · ", parts);
     }
 
     private void SaveBounds()
@@ -367,6 +601,8 @@ public partial class StickyNoteWindow : Window
         _saveTimer.Stop();
         _saveTimer.Start();
     }
+
+    // ==================== Title Editing ====================
 
     private void BeginTitleEdit()
     {
@@ -425,10 +661,9 @@ public partial class StickyNoteWindow : Window
         }
     }
 
-    private void TitleBox_LostFocus(object sender, RoutedEventArgs e)
-    {
-        CommitTitleEdit(save: true);
-    }
+    private void TitleBox_LostFocus(object sender, RoutedEventArgs e) => CommitTitleEdit(save: true);
+
+    // ==================== Keyboard, Paste & Editor Interactions ====================
 
     private void StickyNoteWindow_PreviewKeyDown(object sender, WpfKeyEventArgs e)
     {
@@ -445,7 +680,7 @@ public partial class StickyNoteWindow : Window
             WrapSelection("==", "==", "高亮内容");
             e.Handled = true;
         }
-        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.V)
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.V && Note.IsPreviewMode)
         {
             if (TitleBox.Visibility != Visibility.Visible && TryPasteImageFromClipboard())
             {
@@ -460,6 +695,91 @@ public partial class StickyNoteWindow : Window
             e.Handled = true;
         }
     }
+
+    private void EditorBox_OnPaste(object sender, DataObjectPastingEventArgs e)
+    {
+        // Priority 1: paste image inline right at caret
+        if (TryPasteImageFromClipboard())
+        {
+            e.CancelCommand();
+            return;
+        }
+
+        // Priority 2: paste plain text cleanly without external fonts/colors
+        if (WpfClipboard.ContainsText())
+        {
+            e.CancelCommand();
+            var text = WpfClipboard.GetText();
+            InsertTextAtCaret(text);
+        }
+    }
+
+    private void EditorBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        SyncFromEditor();
+    }
+
+    private void EditorBox_PreviewKeyDown(object sender, WpfKeyEventArgs e)
+    {
+        // Smart Enter for todo & bullet lists
+        if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            var para = EditorBox.CaretPosition.Paragraph;
+            if (para != null)
+            {
+                var line = new TextRange(para.ContentStart, para.ContentEnd).Text.TrimEnd('\r', '\n');
+                var todoMatch = Regex.Match(line, @"^(\s*[-*]\s+)\[[ xX]\]\s*(.*)$");
+                if (todoMatch.Success)
+                {
+                    if (string.IsNullOrWhiteSpace(todoMatch.Groups[2].Value))
+                    {
+                        new TextRange(para.ContentStart, para.ContentEnd).Text = "";
+                        e.Handled = true;
+                        return;
+                    }
+                    var newPara = new Paragraph(new Run(todoMatch.Groups[1].Value + "[ ] "))
+                    {
+                        Margin = new Thickness(0, 1.5, 0, 1.5),
+                        LineHeight = 21
+                    };
+                    EditorBox.Document.Blocks.InsertAfter(para, newPara);
+                    EditorBox.CaretPosition = newPara.ContentEnd;
+                    e.Handled = true;
+                    return;
+                }
+
+                var bulletMatch = Regex.Match(line, @"^(\s*[-*+]\s+)(.*)$");
+                if (bulletMatch.Success && !string.IsNullOrWhiteSpace(bulletMatch.Groups[2].Value))
+                {
+                    var newPara = new Paragraph(new Run(bulletMatch.Groups[1].Value))
+                    {
+                        Margin = new Thickness(0, 1.5, 0, 1.5),
+                        LineHeight = 21
+                    };
+                    EditorBox.Document.Blocks.InsertAfter(para, newPara);
+                    EditorBox.CaretPosition = newPara.ContentEnd;
+                    e.Handled = true;
+                }
+            }
+        }
+    }
+
+    private void InsertTextAtCaret(string text)
+    {
+        EditorBox.Focus();
+        EditorBox.Selection.Text = text;
+        EditorBox.CaretPosition = EditorBox.Selection.End;
+    }
+
+    private void WrapSelection(string prefix, string suffix, string placeholder)
+    {
+        EditorBox.Focus();
+        string selected = !EditorBox.Selection.IsEmpty ? EditorBox.Selection.Text : placeholder;
+        EditorBox.Selection.Text = prefix + selected + suffix;
+        EditorBox.CaretPosition = EditorBox.Selection.End;
+    }
+
+    // ==================== Window Chrome & Buttons ====================
 
     private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
@@ -491,173 +811,6 @@ public partial class StickyNoteWindow : Window
         else if (Math.Abs((Top + ActualHeight) - workArea.Bottom) < snapThreshold) Top = workArea.Bottom - ActualHeight;
     }
 
-    private void EditorBox_TextChanged(object sender, TextChangedEventArgs e)
-    {
-        if (_initializing) return;
-        Note.Content = EditorBox.Text;
-
-        // Auto-summarize title when user hasn't manually set a custom title
-        if (!Note.IsCustomTitle)
-        {
-            var autoTitle = NoteItem.SummarizeTitleFromContent(Note.Content);
-            Note.Title = autoTitle == "新便签" ? "" : autoTitle;
-            TitleDisplay.Text = Note.DisplayTitle;
-        }
-
-        UpdateStatusText();
-        RenderEditImageStrip();
-        TriggerSave();
-    }
-
-    private static readonly Regex MarkdownImageRegex = new(@"!\[([^\]]*)\]\(([^)]+)\)", RegexOptions.Compiled);
-
-    private void RenderEditImageStrip()
-    {
-        EditImageStrip.Children.Clear();
-        if (Note.IsPreviewMode || string.IsNullOrWhiteSpace(Note.Content))
-        {
-            EditImageStripScroll.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        var matches = MarkdownImageRegex.Matches(Note.Content);
-        if (matches.Count == 0)
-        {
-            EditImageStripScroll.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        var theme = CurrentTheme;
-        int added = 0;
-        foreach (Match m in matches)
-        {
-            var rawToken = m.Value;
-            var rawPath = m.Groups[2].Value.Trim();
-            var fullPath = _storage.ResolveImagePath(rawPath);
-            if (!File.Exists(fullPath)) continue;
-
-            try
-            {
-                var bmp = new BitmapImage();
-                bmp.BeginInit();
-                bmp.CacheOption = BitmapCacheOption.OnLoad;
-                bmp.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
-                bmp.DecodePixelHeight = 160;
-                bmp.UriSource = new Uri(fullPath, UriKind.Absolute);
-                bmp.EndInit();
-                bmp.Freeze();
-
-                var grid = new Grid { Margin = new Thickness(0, 0, 8, 2) };
-
-                var imgBorder = new Border
-                {
-                    BorderBrush = theme.BorderBrush,
-                    BorderThickness = new Thickness(1),
-                    Background = theme.SurfaceBrush,
-                    CornerRadius = new CornerRadius(7),
-                    Padding = new Thickness(2),
-                    Cursor = System.Windows.Input.Cursors.Hand,
-                    ToolTip = "点击在内置看图器中缩放/旋转/框选裁剪",
-                    Child = new System.Windows.Controls.Image
-                    {
-                        Source = bmp,
-                        Height = 74,
-                        MaxWidth = 140,
-                        Stretch = System.Windows.Media.Stretch.Uniform
-                    }
-                };
-                imgBorder.MouseLeftButtonUp += (_, _) => OpenImageViewer(fullPath);
-
-                var delBtn = new WpfButton
-                {
-                    Content = "✕",
-                    Width = 18,
-                    Height = 18,
-                    FontSize = 10,
-                    Foreground = System.Windows.Media.Brushes.White,
-                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(190, 20, 24, 30)),
-                    BorderThickness = new Thickness(0),
-                    HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
-                    VerticalAlignment = VerticalAlignment.Top,
-                    Margin = new Thickness(0, 3, 3, 0),
-                    Cursor = System.Windows.Input.Cursors.Hand,
-                    ToolTip = "移除此图片"
-                };
-                delBtn.Click += (_, e) =>
-                {
-                    e.Handled = true;
-                    var idx = EditorBox.Text.IndexOf(rawToken, StringComparison.Ordinal);
-                    if (idx >= 0)
-                    {
-                        EditorBox.Text = EditorBox.Text.Remove(idx, rawToken.Length).Trim('\r', '\n');
-                    }
-                };
-
-                grid.Children.Add(imgBorder);
-                grid.Children.Add(delBtn);
-                EditImageStrip.Children.Add(grid);
-                added++;
-            }
-            catch { }
-        }
-
-        EditImageStripScroll.Visibility = added > 0 ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private void EditorBox_PreviewKeyDown(object sender, WpfKeyEventArgs e)
-    {
-        if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None)
-        {
-            int caret = EditorBox.CaretIndex;
-            int lineIdx = EditorBox.GetLineIndexFromCharacterIndex(caret);
-            string line = EditorBox.GetLineText(lineIdx).TrimEnd('\r', '\n');
-
-            var todoMatch = Regex.Match(line, @"^(\s*[-*]\s+)\[[ xX]\]\s*(.*)$");
-            if (todoMatch.Success)
-            {
-                if (string.IsNullOrWhiteSpace(todoMatch.Groups[2].Value))
-                {
-                    int lineStart = EditorBox.GetCharacterIndexFromLineIndex(lineIdx);
-                    EditorBox.Text = EditorBox.Text.Remove(lineStart, line.Length);
-                    EditorBox.CaretIndex = lineStart;
-                    e.Handled = true;
-                    return;
-                }
-                string insert = Environment.NewLine + todoMatch.Groups[1].Value + "[ ] ";
-                InsertAtCaret(insert);
-                e.Handled = true;
-                return;
-            }
-
-            var bulletMatch = Regex.Match(line, @"^(\s*[-*+]\s+)(.*)$");
-            if (bulletMatch.Success && !string.IsNullOrWhiteSpace(bulletMatch.Groups[2].Value))
-            {
-                string insert = Environment.NewLine + bulletMatch.Groups[1].Value;
-                InsertAtCaret(insert);
-                e.Handled = true;
-            }
-        }
-    }
-
-    private void InsertAtCaret(string text)
-    {
-        int caret = EditorBox.CaretIndex;
-        EditorBox.Text = EditorBox.Text.Insert(caret, text);
-        EditorBox.CaretIndex = caret + text.Length;
-    }
-
-    private void WrapSelection(string prefix, string suffix, string placeholder)
-    {
-        EditorBox.Focus();
-        int start = EditorBox.SelectionStart;
-        int len = EditorBox.SelectionLength;
-        string selected = len > 0 ? EditorBox.SelectedText : placeholder;
-        string replacement = prefix + selected + suffix;
-        EditorBox.Text = EditorBox.Text.Remove(start, len).Insert(start, replacement);
-        EditorBox.SelectionStart = start + prefix.Length;
-        EditorBox.SelectionLength = selected.Length;
-    }
-
     private void PinBtn_Click(object sender, RoutedEventArgs e)
     {
         Note.IsTopmost = !Note.IsTopmost;
@@ -673,10 +826,7 @@ public partial class StickyNoteWindow : Window
         TriggerSave();
     }
 
-    private void OpacityBtn_Click(object sender, RoutedEventArgs e)
-    {
-        OpacityPopup.IsOpen = !OpacityPopup.IsOpen;
-    }
+    private void OpacityBtn_Click(object sender, RoutedEventArgs e) => OpacityPopup.IsOpen = !OpacityPopup.IsOpen;
 
     private void OpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
@@ -687,10 +837,7 @@ public partial class StickyNoteWindow : Window
         TriggerSave();
     }
 
-    private void ColorBtn_Click(object sender, RoutedEventArgs e)
-    {
-        ColorPopup.IsOpen = !ColorPopup.IsOpen;
-    }
+    private void ColorBtn_Click(object sender, RoutedEventArgs e) => ColorPopup.IsOpen = !ColorPopup.IsOpen;
 
     private void ToggleDarkModePopupBtn_Click(object sender, RoutedEventArgs e)
     {
@@ -720,35 +867,29 @@ public partial class StickyNoteWindow : Window
         Note.IsPreviewMode = false;
         ApplyModeState();
         EditorBox.Focus();
-        EditorBox.CaretIndex = EditorBox.Text.Length;
+        EditorBox.CaretPosition = EditorBox.Document.ContentEnd;
     }
 
     private void InsertTodoBtn_Click(object sender, RoutedEventArgs e)
     {
         EditorBox.Focus();
-        string prefix = (EditorBox.CaretIndex > 0 && EditorBox.Text[EditorBox.CaretIndex - 1] != '\n')
-            ? Environment.NewLine + "- [ ] "
-            : "- [ ] ";
-        InsertAtCaret(prefix);
+        var para = EditorBox.CaretPosition.Paragraph;
+        bool atStart = para != null && string.IsNullOrEmpty(new TextRange(para.ContentStart, EditorBox.CaretPosition).Text);
+        InsertTextAtCaret(atStart ? "- [ ] " : Environment.NewLine + "- [ ] ");
     }
 
-    private void InsertHighlightBtn_Click(object sender, RoutedEventArgs e) =>
-        WrapSelection("==", "==", "高亮内容");
-
-    private void InsertBoldBtn_Click(object sender, RoutedEventArgs e) =>
-        WrapSelection("**", "**", "加粗文字");
+    private void InsertHighlightBtn_Click(object sender, RoutedEventArgs e) => WrapSelection("==", "==", "高亮内容");
+    private void InsertBoldBtn_Click(object sender, RoutedEventArgs e) => WrapSelection("**", "**", "加粗文字");
 
     private void InsertHeadingBtn_Click(object sender, RoutedEventArgs e)
     {
         EditorBox.Focus();
-        string prefix = (EditorBox.CaretIndex > 0 && EditorBox.Text[EditorBox.CaretIndex - 1] != '\n')
-            ? Environment.NewLine + "## "
-            : "## ";
-        InsertAtCaret(prefix);
+        var para = EditorBox.CaretPosition.Paragraph;
+        bool atStart = para != null && string.IsNullOrEmpty(new TextRange(para.ContentStart, EditorBox.CaretPosition).Text);
+        InsertTextAtCaret(atStart ? "## " : Environment.NewLine + "## ");
     }
 
-    private void InsertCodeBtn_Click(object sender, RoutedEventArgs e) =>
-        WrapSelection("```\n", "\n```", "代码内容");
+    private void InsertCodeBtn_Click(object sender, RoutedEventArgs e) => WrapSelection("```\n", "\n```", "代码内容");
 
     private void InsertImageBtn_Click(object sender, RoutedEventArgs e)
     {
@@ -764,47 +905,45 @@ public partial class StickyNoteWindow : Window
         }
     }
 
+    // ==================== Image Paste & Drag-Drop ====================
+
     private bool TryPasteImageFromClipboard()
     {
         try
         {
-            // 1. Native PNG stream on clipboard (preserves true transparency when present)
             if (WpfClipboard.ContainsData("PNG"))
             {
                 if (WpfClipboard.GetData("PNG") is MemoryStream pngStream && pngStream.Length > 0)
                 {
                     pngStream.Position = 0;
                     var relPath = _storage.SaveRawPngStream(pngStream);
-                    InsertMarkdownImages(new[] { relPath });
+                    InsertImagesAtCaret(new[] { relPath });
                     return true;
                 }
             }
 
-            // 2. WinForms GDI+ clipboard image (avoids WPF's Alpha=0 CF_DIB bug)
             if (System.Windows.Forms.Clipboard.ContainsImage())
             {
                 using var gdiImg = System.Windows.Forms.Clipboard.GetImage();
                 if (gdiImg != null)
                 {
                     var relPath = _storage.SaveDrawingImage(gdiImg);
-                    InsertMarkdownImages(new[] { relPath });
+                    InsertImagesAtCaret(new[] { relPath });
                     return true;
                 }
             }
 
-            // 3. Fallback to WPF BitmapSource with zero-alpha repair
             if (WpfClipboard.ContainsImage())
             {
                 BitmapSource? bmp = WpfClipboard.GetImage();
                 if (bmp != null)
                 {
                     var relPath = _storage.SaveClipboardImage(bmp);
-                    InsertMarkdownImages(new[] { relPath });
+                    InsertImagesAtCaret(new[] { relPath });
                     return true;
                 }
             }
 
-            // 4. Copied image files from Explorer
             if (WpfClipboard.ContainsFileDropList())
             {
                 var files = WpfClipboard.GetFileDropList()
@@ -833,33 +972,82 @@ public partial class StickyNoteWindow : Window
         }
         if (relPaths.Count > 0)
         {
-            InsertMarkdownImages(relPaths);
+            InsertImagesAtCaret(relPaths);
         }
     }
 
-    private void InsertMarkdownImages(IEnumerable<string> relativePaths)
+    private void InsertImagesAtCaret(IEnumerable<string> relativePaths)
     {
-        var snippet = string.Join(Environment.NewLine, relativePaths.Select(p => $"![图片]({p})"));
+        var list = relativePaths.ToList();
+        if (list.Count == 0) return;
 
         if (Note.IsPreviewMode)
         {
+            var snippet = string.Join(Environment.NewLine, list.Select(p => $"![图片]({p})"));
             var sep = string.IsNullOrWhiteSpace(Note.Content) ? "" : Environment.NewLine + Environment.NewLine;
             Note.Content = (Note.Content ?? "").TrimEnd() + sep + snippet;
-            _initializing = true;
-            EditorBox.Text = Note.Content;
-            _initializing = false;
             RenderMarkdown();
             UpdateStatusText();
             TriggerSave();
+            return;
         }
-        else
+
+        // Edit mode: embed real InlineUIContainer images directly at the current caret position!
+        _syncingEditor = true;
+        try
         {
             EditorBox.Focus();
-            int caret = EditorBox.CaretIndex;
-            string prefix = (caret > 0 && EditorBox.Text[caret - 1] != '\n') ? Environment.NewLine : "";
-            string suffix = Environment.NewLine;
-            InsertAtCaret(prefix + snippet + suffix);
+            if (!EditorBox.Selection.IsEmpty)
+            {
+                EditorBox.Selection.Text = "";
+            }
+
+            var caret = EditorBox.CaretPosition;
+            var currentPara = caret.Paragraph;
+            if (currentPara == null)
+            {
+                currentPara = new Paragraph { Margin = new Thickness(0, 1.5, 0, 1.5), LineHeight = 21 };
+                EditorBox.Document.Blocks.Add(currentPara);
+                caret = currentPara.ContentEnd;
+            }
+
+            // Insert each image in its own clean paragraph right at caret (splits current paragraph if in middle of text)
+            TextPointer insertPos = caret;
+            foreach (var relPath in list)
+            {
+                var container = CreateEmbeddedImageContainer(relPath);
+                // Split paragraph if caret has text before it, so image sits cleanly between text lines
+                if (insertPos.Paragraph != null)
+                {
+                    var p = insertPos.Paragraph;
+                    var textBefore = new TextRange(p.ContentStart, insertPos).Text;
+                    var textAfter = new TextRange(insertPos, p.ContentEnd).Text;
+
+                    if (string.IsNullOrEmpty(textBefore) && string.IsNullOrEmpty(textAfter) && p.Inlines.Count == 0)
+                    {
+                        p.Inlines.Add(container);
+                        var afterPara = new Paragraph { Margin = new Thickness(0, 1.5, 0, 1.5), LineHeight = 21 };
+                        EditorBox.Document.Blocks.InsertAfter(p, afterPara);
+                        insertPos = afterPara.ContentStart;
+                    }
+                    else
+                    {
+                        var splitAfter = insertPos.InsertParagraphBreak();
+                        var imgPara = new Paragraph(container) { Margin = new Thickness(0, 3, 0, 3) };
+                        EditorBox.Document.Blocks.InsertBefore(splitAfter.Paragraph!, imgPara);
+                        insertPos = splitAfter;
+                    }
+                }
+            }
+
+            EditorBox.CaretPosition = insertPos;
         }
+        finally
+        {
+            _syncingEditor = false;
+        }
+
+        SyncFromEditor();
     }
 
     private void Window_DragOver(object sender, WpfDragEventArgs e)

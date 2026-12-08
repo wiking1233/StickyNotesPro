@@ -147,40 +147,35 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
                     <!-- Tag bar (optional visible when tags exist or editing) -->
                     <WrapPanel x:Name="TagBar" Grid.Row="0" Margin="12,6,12,0" Visibility="Collapsed"/>
 
-                    <!-- Editor -->
-                    <TextBox x:Name="EditorBox"
-                             Grid.Row="1"
-                             Margin="12,8,12,6"
-                             Background="Transparent"
-                             BorderThickness="0"
-                             AcceptsReturn="True"
-                             AcceptsTab="True"
-                             TextWrapping="Wrap"
-                             VerticalScrollBarVisibility="Auto"
-                             FontSize="13.5"
-                             TextChanged="EditorBox_TextChanged"
-                             PreviewKeyDown="EditorBox_PreviewKeyDown"/>
-
-                    <!-- Live image thumbnail strip in Edit mode -->
-                    <ScrollViewer x:Name="EditImageStripScroll"
-                                  Grid.Row="2"
-                                  Margin="12,0,12,6"
-                                  HorizontalScrollBarVisibility="Auto"
-                                  VerticalScrollBarVisibility="Disabled"
-                                  Visibility="Collapsed">
-                        <StackPanel x:Name="EditImageStrip" Orientation="Horizontal"/>
-                    </ScrollViewer>
+                    <!-- Rich Editor (supports true inline embedded images between text) -->
+                    <RichTextBox x:Name="EditorBox"
+                                 Grid.Row="1"
+                                 Margin="10,6,10,6"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 AcceptsReturn="True"
+                                 AcceptsTab="True"
+                                 VerticalScrollBarVisibility="Auto"
+                                 FontSize="13.5"
+                                 IsDocumentEnabled="True"
+                                 TextChanged="EditorBox_TextChanged"
+                                 PreviewKeyDown="EditorBox_PreviewKeyDown">
+                        <RichTextBox.Resources>
+                            <Style TargetType="{x:Type Paragraph}">
+                                <Setter Property="Margin" Value="0,1.5,0,1.5"/>
+                                <Setter Property="LineHeight" Value="21"/>
+                            </Style>
+                        </RichTextBox.Resources>
+                    </RichTextBox>
 
                     <!-- Markdown Preview -->
                     <ScrollViewer x:Name="PreviewScroll"
                                   Grid.Row="1"
-                                  Grid.RowSpan="2"
                                   Margin="12,8,10,6"
                                   VerticalScrollBarVisibility="Auto"
                                   Visibility="Collapsed"
