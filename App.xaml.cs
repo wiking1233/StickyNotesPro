@@ -58,10 +58,18 @@ public partial class App : WpfApplication
         _manager = new ManagerWindow();
         _manager.BindActions(
             getNotes: () => _notes,
+            getGroups: GetAllGroups,
+            getTags: GetAllTags,
             onNewNote: CreateAndShowNewNote,
             onOpenNote: OpenNoteWindow,
             onTogglePin: TogglePinNote,
             onDeleteNote: DeleteNote,
+            onUpdateNoteOrg: UpdateNoteOrganization,
+            onAddGroup: AddGroup,
+            onRenameGroup: RenameGroup,
+            onDeleteGroup: DeleteGroup,
+            onRenameTag: RenameTag,
+            onDeleteTag: DeleteTag,
             onShowAll: ShowAllOpenNotes,
             onHideAll: HideAllNotes,
             onOpenDataFolder: OpenDataFolder,
@@ -187,6 +195,9 @@ public partial class App : WpfApplication
                 note,
                 storage: _storage,
                 globalDarkMode: _settings.IsDarkMode,
+                getGroups: GetAllGroups,
+                getTags: GetAllTags,
+                onUpdateOrg: UpdateNoteOrganization,
                 onChanged: _ => SaveAllAndRefresh(),
                 onNewNote: CreateAndShowNewNote,
                 onHidden: _ => SaveAllAndRefresh(),
@@ -353,6 +364,191 @@ public partial class App : WpfApplication
             Process.Start(new ProcessStartInfo(_storage.DataDirectory) { UseShellExecute = true });
         }
         catch { }
+    }
+
+    private List<string> GetAllGroups()
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<string>();
+        foreach (var g in _settings.CustomGroups ?? new List<string>())
+        {
+            var clean = (g ?? "").Trim();
+            if (!string.IsNullOrWhiteSpace(clean) && set.Add(clean))
+                result.Add(clean);
+        }
+        foreach (var n in _notes)
+        {
+            var clean = (n.Group ?? "").Trim();
+            if (!string.IsNullOrWhiteSpace(clean) && set.Add(clean))
+                result.Add(clean);
+        }
+        return result;
+    }
+
+    private List<string> GetAllTags()
+    {
+        return _notes
+            .SelectMany(n => n.Tags ?? new List<string>())
+            .Select(t => (t ?? "").Trim())
+            .Where(t => !string.IsNullOrWhiteSpace(t))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(t => t, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private void EnsureGroupSaved(string? groupName)
+    {
+        var clean = (groupName ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(clean)) return;
+        _settings.CustomGroups ??= new List<string>();
+        if (!_settings.CustomGroups.Any(g => g.Equals(clean, StringComparison.OrdinalIgnoreCase)))
+        {
+            _settings.CustomGroups.Add(clean);
+            _storage.SaveSettings(_settings);
+        }
+    }
+
+    private void AddGroup(string groupName)
+    {
+        EnsureGroupSaved(groupName);
+        _manager?.RefreshList();
+    }
+
+    private void RenameGroup(string oldName, string newName)
+    {
+        var cleanOld = (oldName ?? "").Trim();
+        var cleanNew = (newName ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(cleanOld) || string.IsNullOrWhiteSpace(cleanNew)) return;
+
+        _settings.CustomGroups ??= new List<string>();
+        bool replaced = false;
+        for (int i = 0; i < _settings.CustomGroups.Count; i++)
+        {
+            if (_settings.CustomGroups[i].Equals(cleanOld, StringComparison.OrdinalIgnoreCase))
+            {
+                _settings.CustomGroups[i] = cleanNew;
+                replaced = true;
+            }
+        }
+        if (!replaced) _settings.CustomGroups.Add(cleanNew);
+        _settings.CustomGroups = _settings.CustomGroups
+            .Where(g => !string.IsNullOrWhiteSpace(g))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        _storage.SaveSettings(_settings);
+
+        foreach (var note in _notes)
+        {
+            if (string.Equals(note.Group, cleanOld, StringComparison.OrdinalIgnoreCase))
+            {
+                note.Group = cleanNew;
+                note.UpdatedAt = DateTime.Now;
+            }
+        }
+
+        SaveAllAndRefresh();
+        RefreshAllOpenNoteWindows();
+    }
+
+    private void DeleteGroup(string groupName)
+    {
+        var clean = (groupName ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(clean)) return;
+
+        _settings.CustomGroups?.RemoveAll(g => g.Equals(clean, StringComparison.OrdinalIgnoreCase));
+        _storage.SaveSettings(_settings);
+
+        foreach (var note in _notes)
+        {
+            if (string.Equals(note.Group, clean, StringComparison.OrdinalIgnoreCase))
+            {
+                note.Group = "";
+                note.UpdatedAt = DateTime.Now;
+            }
+        }
+
+        SaveAllAndRefresh();
+        RefreshAllOpenNoteWindows();
+    }
+
+    private void RenameTag(string oldTag, string newTag)
+    {
+        var cleanOld = (oldTag ?? "").Trim().TrimStart('#');
+        var cleanNew = (newTag ?? "").Trim().TrimStart('#');
+        if (string.IsNullOrWhiteSpace(cleanOld) || string.IsNullOrWhiteSpace(cleanNew)) return;
+
+        foreach (var note in _notes)
+        {
+            if (note.Tags == null || note.Tags.Count == 0) continue;
+            bool changed = false;
+            var updated = new List<string>();
+            foreach (var t in note.Tags)
+            {
+                if (t.Equals(cleanOld, StringComparison.OrdinalIgnoreCase))
+                {
+                    updated.Add(cleanNew);
+                    changed = true;
+                }
+                else
+                {
+                    updated.Add(t);
+                }
+            }
+            if (changed)
+            {
+                note.Tags = updated.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                note.UpdatedAt = DateTime.Now;
+            }
+        }
+
+        SaveAllAndRefresh();
+        RefreshAllOpenNoteWindows();
+    }
+
+    private void DeleteTag(string tagName)
+    {
+        var clean = (tagName ?? "").Trim().TrimStart('#');
+        if (string.IsNullOrWhiteSpace(clean)) return;
+
+        foreach (var note in _notes)
+        {
+            if (note.Tags == null || note.Tags.Count == 0) continue;
+            int removed = note.Tags.RemoveAll(t => t.Equals(clean, StringComparison.OrdinalIgnoreCase));
+            if (removed > 0)
+            {
+                note.UpdatedAt = DateTime.Now;
+            }
+        }
+
+        SaveAllAndRefresh();
+        RefreshAllOpenNoteWindows();
+    }
+
+    private void UpdateNoteOrganization(NoteItem note, string group, List<string> tags)
+    {
+        note.Group = (group ?? "").Trim();
+        note.Tags = (tags ?? new List<string>())
+            .Select(t => t.Trim().TrimStart('#'))
+            .Where(t => !string.IsNullOrWhiteSpace(t))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(12)
+            .ToList();
+        note.UpdatedAt = DateTime.Now;
+        EnsureGroupSaved(note.Group);
+
+        SaveAllAndRefresh();
+        if (_windows.TryGetValue(note.Id, out var win))
+        {
+            win.RefreshExternalChanges();
+        }
+    }
+
+    private void RefreshAllOpenNoteWindows()
+    {
+        foreach (var win in _windows.Values)
+        {
+            win.RefreshExternalChanges();
+        }
     }
 
     private void SaveAllAndRefresh()

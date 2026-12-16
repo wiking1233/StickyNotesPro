@@ -12,6 +12,7 @@ namespace StickyNotesPro.Models;
 public class AppSettings
 {
     public bool IsDarkMode { get; set; } = false;
+    public List<string> CustomGroups { get; set; } = new();
 }
 
 public class NoteItem
@@ -21,6 +22,7 @@ public class NoteItem
     public bool IsCustomTitle { get; set; } = false;
     public string Content { get; set; } = "";
     public string ColorKey { get; set; } = "yellow";
+    public string Group { get; set; } = "";
     public List<string> Tags { get; set; } = new();
     public bool IsPinned { get; set; } = false;
     public bool IsTopmost { get; set; } = false;

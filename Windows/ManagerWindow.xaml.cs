@@ -22,10 +22,18 @@ public partial class ManagerWindow : Window
     private static readonly Regex CardImageRegex = new(@"!\[([^\]]*)\]\(([^)]+)\)", RegexOptions.Compiled);
 
     private Func<List<NoteItem>> _getNotes = () => new();
+    private Func<List<string>> _getGroups = () => new();
+    private Func<List<string>> _getTags = () => new();
     private Action _onNewNote = () => { };
     private Action<NoteItem> _onOpenNote = _ => { };
     private Action<NoteItem> _onTogglePin = _ => { };
     private Action<NoteItem> _onDeleteNote = _ => { };
+    private Action<NoteItem, string, List<string>> _onUpdateNoteOrg = (_, _, _) => { };
+    private Action<string> _onAddGroup = _ => { };
+    private Action<string, string> _onRenameGroup = (_, _) => { };
+    private Action<string> _onDeleteGroup = _ => { };
+    private Action<string, string> _onRenameTag = (_, _) => { };
+    private Action<string> _onDeleteTag = _ => { };
     private Action _onShowAll = () => { };
     private Action _onHideAll = () => { };
     private Action _onOpenDataFolder = () => { };
@@ -34,7 +42,8 @@ public partial class ManagerWindow : Window
     private Action _onCheckUpdate = () => { };
     private Func<string, string> _resolveImagePath = p => p;
 
-    private string _activeCategory = "ALL"; // ALL, PINNED, TODO, or TAG:<name>
+    private string _activeGroupFilter = "ALL"; // ALL, PINNED, TODO, UNGROUPED, or GROUP:<name>
+    private string? _activeTagFilter = null;   // null = all tags, or specific tag name
     private string? _activeColorKey = null;
     private bool _isDarkMode = false;
     public bool AllowClose { get; set; } = false;
@@ -55,10 +64,18 @@ public partial class ManagerWindow : Window
 
     public void BindActions(
         Func<List<NoteItem>> getNotes,
+        Func<List<string>> getGroups,
+        Func<List<string>> getTags,
         Action onNewNote,
         Action<NoteItem> onOpenNote,
         Action<NoteItem> onTogglePin,
         Action<NoteItem> onDeleteNote,
+        Action<NoteItem, string, List<string>> onUpdateNoteOrg,
+        Action<string> onAddGroup,
+        Action<string, string> onRenameGroup,
+        Action<string> onDeleteGroup,
+        Action<string, string> onRenameTag,
+        Action<string> onDeleteTag,
         Action onShowAll,
         Action onHideAll,
         Action onOpenDataFolder,
@@ -69,10 +86,18 @@ public partial class ManagerWindow : Window
         bool isDarkMode)
     {
         _getNotes = getNotes;
+        _getGroups = getGroups;
+        _getTags = getTags;
         _onNewNote = onNewNote;
         _onOpenNote = onOpenNote;
         _onTogglePin = onTogglePin;
         _onDeleteNote = onDeleteNote;
+        _onUpdateNoteOrg = onUpdateNoteOrg;
+        _onAddGroup = onAddGroup;
+        _onRenameGroup = onRenameGroup;
+        _onDeleteGroup = onDeleteGroup;
+        _onRenameTag = onRenameTag;
+        _onDeleteTag = onDeleteTag;
         _onShowAll = onShowAll;
         _onHideAll = onHideAll;
         _onOpenDataFolder = onOpenDataFolder;
@@ -117,7 +142,7 @@ public partial class ManagerWindow : Window
             SearchPlaceholder.Foreground = new WpfBrush(WpfColor.FromRgb(128, 140, 158));
 
             DarkModeBtn.Content = "☀ 日间";
-            foreach (var btn in new[] { DarkModeBtn, ShowAllBtn, HideAllBtn, ExportAllBtn, OpenFolderBtn, UpdateBtn })
+            foreach (var btn in new[] { DarkModeBtn, ShowAllBtn, HideAllBtn, ExportAllBtn, OpenFolderBtn, UpdateBtn, ManageGroupTagBtn })
             {
                 btn.Background = new WpfBrush(WpfColor.FromRgb(38, 43, 53));
                 btn.Foreground = new WpfBrush(WpfColor.FromRgb(226, 232, 240));
@@ -145,7 +170,7 @@ public partial class ManagerWindow : Window
             SearchPlaceholder.Foreground = new WpfBrush(WpfColor.FromRgb(148, 163, 184));
 
             DarkModeBtn.Content = "🌙 夜间";
-            foreach (var btn in new[] { DarkModeBtn, ShowAllBtn, HideAllBtn, ExportAllBtn, OpenFolderBtn, UpdateBtn })
+            foreach (var btn in new[] { DarkModeBtn, ShowAllBtn, HideAllBtn, ExportAllBtn, OpenFolderBtn, UpdateBtn, ManageGroupTagBtn })
             {
                 btn.Background = System.Windows.Media.Brushes.White;
                 btn.Foreground = new WpfBrush(WpfColor.FromRgb(51, 65, 85));
@@ -167,43 +192,83 @@ public partial class ManagerWindow : Window
 
     private void BuildFilterTabs(List<NoteItem> allNotes)
     {
-        FilterTabsPanel.Children.Clear();
+        GroupTabsPanel.Children.Clear();
+        TagTabsPanel.Children.Clear();
 
-        AddFilterChip("全部", "ALL", allNotes.Count);
-        AddFilterChip("📌 已置顶", "PINNED", allNotes.Count(n => n.IsPinned));
-        AddFilterChip("☑ 待办未完", "TODO", allNotes.Count(n => n.HasUnfinishedTodos));
+        var allGroups = _getGroups();
+        if (_activeGroupFilter.StartsWith("GROUP:"))
+        {
+            var gName = _activeGroupFilter[6..];
+            if (!allGroups.Any(g => g.Equals(gName, StringComparison.OrdinalIgnoreCase)))
+                _activeGroupFilter = "ALL";
+        }
 
-        var allTags = allNotes
+        AddGroupChip("全部", "ALL", allNotes.Count);
+        AddGroupChip("📌 已置顶", "PINNED", allNotes.Count(n => n.IsPinned));
+        AddGroupChip("☑ 待办未完", "TODO", allNotes.Count(n => n.HasUnfinishedTodos));
+
+        if (allGroups.Count > 0)
+        {
+            int ungroupedCount = allNotes.Count(n => string.IsNullOrWhiteSpace(n.Group));
+            AddGroupChip("未分组", "UNGROUPED", ungroupedCount);
+            foreach (var g in allGroups)
+            {
+                int count = allNotes.Count(n => string.Equals(n.Group, g, StringComparison.OrdinalIgnoreCase));
+                AddGroupChip("📁 " + g, "GROUP:" + g, count, customGroupName: g);
+            }
+        }
+
+        var allTagGroups = allNotes
             .SelectMany(n => n.Tags ?? new List<string>())
+            .Where(t => !string.IsNullOrWhiteSpace(t))
             .GroupBy(t => t, StringComparer.OrdinalIgnoreCase)
             .OrderByDescending(g => g.Count())
-            .Take(10);
+            .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
-        foreach (var group in allTags)
+        if (_activeTagFilter != null && !allTagGroups.Any(g => g.Key.Equals(_activeTagFilter, StringComparison.OrdinalIgnoreCase)))
         {
-            AddFilterChip("#" + group.Key, "TAG:" + group.Key, group.Count());
+            _activeTagFilter = null;
+        }
+
+        if (allTagGroups.Count > 0)
+        {
+            TagTabsPanel.Visibility = Visibility.Visible;
+            AddTagChip("全部标签", null, allNotes.Count);
+            foreach (var tg in allTagGroups)
+            {
+                var displayTag = tg.First();
+                AddTagChip("#" + displayTag, displayTag, tg.Count());
+            }
+        }
+        else
+        {
+            TagTabsPanel.Visibility = Visibility.Collapsed;
         }
     }
 
-    private void AddFilterChip(string label, string key, int count)
+    private WpfButton CreatePillChip(string text, bool active, bool isTagStyle = false)
     {
-        bool active = string.Equals(_activeCategory, key, StringComparison.OrdinalIgnoreCase);
+        var activeBg = isTagStyle
+            ? new WpfBrush(WpfColor.FromRgb(99, 102, 241))
+            : new WpfBrush(WpfColor.FromRgb(59, 102, 245));
+
         var btn = new WpfButton
         {
-            Content = $"{label} ({count})",
+            Content = text,
             Margin = new Thickness(0, 2, 6, 2),
             Padding = new Thickness(10, 4, 10, 4),
-            FontSize = 12,
+            FontSize = isTagStyle ? 11.5 : 12,
             Cursor = System.Windows.Input.Cursors.Hand,
             BorderThickness = new Thickness(1),
             Background = active
-                ? new WpfBrush(WpfColor.FromRgb(59, 102, 245))
+                ? activeBg
                 : (_isDarkMode ? new WpfBrush(WpfColor.FromRgb(38, 43, 53)) : System.Windows.Media.Brushes.White),
             Foreground = active
                 ? System.Windows.Media.Brushes.White
                 : (_isDarkMode ? new WpfBrush(WpfColor.FromRgb(218, 226, 238)) : new WpfBrush(WpfColor.FromRgb(51, 65, 85))),
             BorderBrush = active
-                ? new WpfBrush(WpfColor.FromRgb(59, 102, 245))
+                ? activeBg
                 : (_isDarkMode ? new WpfBrush(WpfColor.FromRgb(58, 66, 82)) : new WpfBrush(WpfColor.FromRgb(226, 232, 240)))
         };
 
@@ -220,13 +285,96 @@ public partial class ManagerWindow : Window
         bd.AppendChild(cp);
         tpl.VisualTree = bd;
         btn.Template = tpl;
+        return btn;
+    }
 
+    private void AddGroupChip(string label, string key, int count, string? customGroupName = null)
+    {
+        bool active = string.Equals(_activeGroupFilter, key, StringComparison.OrdinalIgnoreCase);
+        var btn = CreatePillChip($"{label} ({count})", active, isTagStyle: false);
         btn.Click += (_, _) =>
         {
-            _activeCategory = key;
+            _activeGroupFilter = key;
             RefreshList();
         };
-        FilterTabsPanel.Children.Add(btn);
+
+        if (!string.IsNullOrWhiteSpace(customGroupName))
+        {
+            btn.ToolTip = "点击筛选分组；右键可重命名或删除此分组";
+            var menu = new ContextMenu();
+            var renameItem = new MenuItem { Header = $"重命名分组「{customGroupName}」" };
+            renameItem.Click += (_, _) => PromptQuickRename("重命名分组", "输入新的分组名：", customGroupName, newName =>
+            {
+                if (string.Equals(_activeGroupFilter, "GROUP:" + customGroupName, StringComparison.OrdinalIgnoreCase))
+                    _activeGroupFilter = "GROUP:" + newName;
+                _onRenameGroup(customGroupName, newName);
+            });
+            var deleteItem = new MenuItem { Header = $"删除分组「{customGroupName}」" };
+            deleteItem.Click += (_, _) =>
+            {
+                var res = WpfMessageBox.Show($"确定删除分组「{customGroupName}」吗？\n组内便签不会被删除，会自动变为「未分组」。",
+                    "删除分组", MessageBoxButton.YesNo, MessageBoxImage.Question);
+                if (res == MessageBoxResult.Yes)
+                {
+                    if (string.Equals(_activeGroupFilter, "GROUP:" + customGroupName, StringComparison.OrdinalIgnoreCase))
+                        _activeGroupFilter = "ALL";
+                    _onDeleteGroup(customGroupName);
+                }
+            };
+            menu.Items.Add(renameItem);
+            menu.Items.Add(deleteItem);
+            btn.ContextMenu = menu;
+        }
+
+        GroupTabsPanel.Children.Add(btn);
+    }
+
+    private void AddTagChip(string label, string? tagName, int count)
+    {
+        bool active = tagName == null
+            ? _activeTagFilter == null
+            : string.Equals(_activeTagFilter, tagName, StringComparison.OrdinalIgnoreCase);
+        var text = tagName == null ? label : $"{label} ({count})";
+        var btn = CreatePillChip(text, active, isTagStyle: true);
+        btn.Click += (_, _) =>
+        {
+            _activeTagFilter = (tagName != null && active) ? null : tagName;
+            RefreshList();
+        };
+
+        if (!string.IsNullOrWhiteSpace(tagName))
+        {
+            btn.ToolTip = "点击按标签筛选；右键可全局重命名或删除此标签";
+            var menu = new ContextMenu();
+            var renameItem = new MenuItem { Header = $"重命名标签「#{tagName}」" };
+            renameItem.Click += (_, _) => PromptQuickRename("重命名标签", "输入新的标签名（不含 #）：", tagName, newName =>
+            {
+                var clean = newName.Trim().TrimStart('#');
+                if (!string.IsNullOrWhiteSpace(clean))
+                {
+                    if (string.Equals(_activeTagFilter, tagName, StringComparison.OrdinalIgnoreCase))
+                        _activeTagFilter = clean;
+                    _onRenameTag(tagName, clean);
+                }
+            });
+            var deleteItem = new MenuItem { Header = $"全局删除标签「#{tagName}」" };
+            deleteItem.Click += (_, _) =>
+            {
+                var res = WpfMessageBox.Show($"确定从所有便签中移除标签「#{tagName}」吗？",
+                    "删除标签", MessageBoxButton.YesNo, MessageBoxImage.Question);
+                if (res == MessageBoxResult.Yes)
+                {
+                    if (string.Equals(_activeTagFilter, tagName, StringComparison.OrdinalIgnoreCase))
+                        _activeTagFilter = null;
+                    _onDeleteTag(tagName);
+                }
+            };
+            menu.Items.Add(renameItem);
+            menu.Items.Add(deleteItem);
+            btn.ContextMenu = menu;
+        }
+
+        TagTabsPanel.Children.Add(btn);
     }
 
     private void BuildColorFilters()
@@ -286,14 +434,21 @@ public partial class ManagerWindow : Window
 
         IEnumerable<NoteItem> filtered = allNotes;
 
-        if (_activeCategory == "PINNED")
+        if (_activeGroupFilter == "PINNED")
             filtered = filtered.Where(n => n.IsPinned);
-        else if (_activeCategory == "TODO")
+        else if (_activeGroupFilter == "TODO")
             filtered = filtered.Where(n => n.HasUnfinishedTodos);
-        else if (_activeCategory.StartsWith("TAG:"))
+        else if (_activeGroupFilter == "UNGROUPED")
+            filtered = filtered.Where(n => string.IsNullOrWhiteSpace(n.Group));
+        else if (_activeGroupFilter.StartsWith("GROUP:"))
         {
-            var tag = _activeCategory[4..];
-            filtered = filtered.Where(n => n.Tags.Any(t => t.Equals(tag, StringComparison.OrdinalIgnoreCase)));
+            var grp = _activeGroupFilter[6..];
+            filtered = filtered.Where(n => string.Equals(n.Group, grp, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (!string.IsNullOrWhiteSpace(_activeTagFilter))
+        {
+            filtered = filtered.Where(n => n.Tags.Any(t => t.Equals(_activeTagFilter, StringComparison.OrdinalIgnoreCase)));
         }
 
         if (!string.IsNullOrEmpty(_activeColorKey))
@@ -306,6 +461,7 @@ public partial class ManagerWindow : Window
             filtered = filtered.Where(n =>
                 (n.Title ?? "").Contains(query, StringComparison.OrdinalIgnoreCase) ||
                 (n.Content ?? "").Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                (n.Group ?? "").Contains(query, StringComparison.OrdinalIgnoreCase) ||
                 n.Tags.Any(t => t.Contains(query, StringComparison.OrdinalIgnoreCase)));
         }
 
@@ -383,6 +539,13 @@ public partial class ManagerWindow : Window
 
         var actionPanel = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
 
+        var orgBtn = CreateCardMiniBtn("🏷", "更改分组与标签", theme);
+        orgBtn.Click += (_, e) =>
+        {
+            e.Handled = true;
+            OpenOrganizeDialog(note);
+        };
+
         var pinBtn = CreateCardMiniBtn(note.IsPinned ? "★" : "☆", note.IsPinned ? "取消列表置顶" : "在列表中置顶", theme);
         pinBtn.Click += (_, e) =>
         {
@@ -402,6 +565,7 @@ public partial class ManagerWindow : Window
             }
         };
 
+        actionPanel.Children.Add(orgBtn);
         actionPanel.Children.Add(pinBtn);
         actionPanel.Children.Add(delBtn);
 
@@ -483,9 +647,26 @@ public partial class ManagerWindow : Window
             });
         }
 
-        if (note.Tags.Count > 0)
+        if (!string.IsNullOrWhiteSpace(note.Group) || note.Tags.Count > 0)
         {
             var tagWrap = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+            if (!string.IsNullOrWhiteSpace(note.Group))
+            {
+                tagWrap.Children.Add(new Border
+                {
+                    Background = theme.AccentBrush,
+                    CornerRadius = new CornerRadius(7),
+                    Padding = new Thickness(6, 1, 6, 1),
+                    Margin = new Thickness(0, 0, 4, 2),
+                    Child = new TextBlock
+                    {
+                        Text = "📁 " + note.Group,
+                        FontSize = 10,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = System.Windows.Media.Brushes.White
+                    }
+                });
+            }
             foreach (var t in note.Tags.Take(4))
             {
                 tagWrap.Children.Add(new Border
@@ -530,6 +711,27 @@ public partial class ManagerWindow : Window
 
         card.MouseLeftButtonUp += (_, _) => _onOpenNote(note);
 
+        var cardMenu = new ContextMenu();
+        var openItem = new MenuItem { Header = "打开便签" };
+        openItem.Click += (_, _) => _onOpenNote(note);
+        var orgItem = new MenuItem { Header = "更改分组与标签…" };
+        orgItem.Click += (_, _) => OpenOrganizeDialog(note);
+        var pinItem = new MenuItem { Header = note.IsPinned ? "取消置顶" : "置顶便签" };
+        pinItem.Click += (_, _) => _onTogglePin(note);
+        var delItem = new MenuItem { Header = "永久删除" };
+        delItem.Click += (_, _) =>
+        {
+            var res = WpfMessageBox.Show($"确定要永久删除便签「{note.DisplayTitle}」吗？", "删除确认",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            if (res == MessageBoxResult.Yes) _onDeleteNote(note);
+        };
+        cardMenu.Items.Add(openItem);
+        cardMenu.Items.Add(orgItem);
+        cardMenu.Items.Add(pinItem);
+        cardMenu.Items.Add(new Separator());
+        cardMenu.Items.Add(delItem);
+        card.ContextMenu = cardMenu;
+
         return card;
     }
 
@@ -553,6 +755,124 @@ public partial class ManagerWindow : Window
     {
         SearchPlaceholder.Visibility = string.IsNullOrEmpty(SearchBox.Text) ? Visibility.Visible : Visibility.Collapsed;
         RenderCards(_getNotes());
+    }
+
+    private void OpenOrganizeDialog(NoteItem note)
+    {
+        var dlg = new NoteOrganizeDialog(
+            noteTitle: note.DisplayTitle,
+            currentGroup: note.Group,
+            currentTags: note.Tags ?? new List<string>(),
+            existingGroups: _getGroups(),
+            existingTags: _getTags(),
+            isDarkMode: _isDarkMode)
+        {
+            Owner = this
+        };
+        if (dlg.ShowDialog() == true)
+        {
+            _onUpdateNoteOrg(note, dlg.SelectedGroup, dlg.SelectedTags);
+        }
+    }
+
+    private void ManageGroupTagBtn_Click(object sender, RoutedEventArgs e)
+    {
+        var mgr = new GroupTagManagerWindow(
+            getNotes: _getNotes,
+            getGroups: _getGroups,
+            onAddGroup: _onAddGroup,
+            onRenameGroup: _onRenameGroup,
+            onDeleteGroup: _onDeleteGroup,
+            onRenameTag: _onRenameTag,
+            onDeleteTag: _onDeleteTag,
+            isDarkMode: _isDarkMode)
+        {
+            Owner = this
+        };
+        mgr.ShowDialog();
+        RefreshList();
+    }
+
+    private void PromptQuickRename(string title, string prompt, string currentValue, Action<string> onConfirm)
+    {
+        var dlg = new Window
+        {
+            Title = title,
+            Width = 340,
+            SizeToContent = SizeToContent.Height,
+            ResizeMode = ResizeMode.NoResize,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            ShowInTaskbar = false,
+            Background = _isDarkMode ? new WpfBrush(WpfColor.FromRgb(26, 29, 36)) : System.Windows.Media.Brushes.White,
+            FontFamily = FontFamily
+        };
+
+        var stack = new StackPanel { Margin = new Thickness(16) };
+        stack.Children.Add(new TextBlock
+        {
+            Text = prompt,
+            FontSize = 12,
+            Margin = new Thickness(0, 0, 0, 8),
+            Foreground = _isDarkMode ? new WpfBrush(WpfColor.FromRgb(218, 226, 238)) : new WpfBrush(WpfColor.FromRgb(51, 65, 85))
+        });
+
+        var input = new System.Windows.Controls.TextBox
+        {
+            Text = currentValue,
+            Height = 32,
+            FontSize = 12.5,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Padding = new Thickness(8, 2, 8, 2),
+            Background = _isDarkMode ? new WpfBrush(WpfColor.FromRgb(38, 43, 53)) : System.Windows.Media.Brushes.White,
+            Foreground = _isDarkMode ? new WpfBrush(WpfColor.FromRgb(234, 238, 245)) : new WpfBrush(WpfColor.FromRgb(30, 41, 59)),
+            CaretBrush = _isDarkMode ? new WpfBrush(WpfColor.FromRgb(234, 238, 245)) : new WpfBrush(WpfColor.FromRgb(30, 41, 59)),
+            BorderBrush = _isDarkMode ? new WpfBrush(WpfColor.FromRgb(64, 72, 88)) : new WpfBrush(WpfColor.FromRgb(203, 213, 225))
+        };
+        stack.Children.Add(input);
+
+        var btnRow = new StackPanel
+        {
+            Orientation = System.Windows.Controls.Orientation.Horizontal,
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
+            Margin = new Thickness(0, 12, 0, 0)
+        };
+        var cancel = new WpfButton { Content = "取消", Width = 68, Height = 28, Margin = new Thickness(0, 0, 8, 0), Cursor = System.Windows.Input.Cursors.Hand };
+        var ok = new WpfButton
+        {
+            Content = "确定",
+            Width = 72,
+            Height = 28,
+            Background = new WpfBrush(WpfColor.FromRgb(59, 102, 245)),
+            Foreground = System.Windows.Media.Brushes.White,
+            BorderThickness = new Thickness(0),
+            Cursor = System.Windows.Input.Cursors.Hand
+        };
+
+        void Submit()
+        {
+            var val = (input.Text ?? "").Trim();
+            if (!string.IsNullOrWhiteSpace(val) && !string.Equals(val, currentValue, StringComparison.Ordinal))
+            {
+                onConfirm(val);
+            }
+            dlg.Close();
+        }
+
+        cancel.Click += (_, _) => dlg.Close();
+        ok.Click += (_, _) => Submit();
+        input.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter) { Submit(); e.Handled = true; }
+            else if (e.Key == Key.Escape) { dlg.Close(); e.Handled = true; }
+        };
+
+        btnRow.Children.Add(cancel);
+        btnRow.Children.Add(ok);
+        stack.Children.Add(btnRow);
+        dlg.Content = stack;
+        dlg.Loaded += (_, _) => { input.Focus(); input.SelectAll(); };
+        dlg.ShowDialog();
     }
 
     private void NewNoteBtn_Click(object sender, RoutedEventArgs e) => _onNewNote();

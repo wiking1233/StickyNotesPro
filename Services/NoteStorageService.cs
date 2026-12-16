@@ -250,6 +250,7 @@ public class NoteStorageService
         sb.AppendLine($"id: {note.Id}");
         sb.AppendLine($"title: \"{EscapeYaml(note.DisplayTitle)}\"");
         sb.AppendLine($"color: {note.ColorKey}");
+        sb.AppendLine($"group: \"{EscapeYaml(note.Group ?? "")}\"");
         sb.AppendLine($"pinned: {note.IsPinned.ToString().ToLowerInvariant()}");
         sb.AppendLine($"tags: [{string.Join(", ", note.Tags.Select(t => $"\"{EscapeYaml(t)}\""))}]");
         sb.AppendLine($"created: {note.CreatedAt:yyyy-MM-dd HH:mm:ss}");

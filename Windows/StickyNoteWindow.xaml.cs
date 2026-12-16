@@ -32,6 +32,9 @@ public partial class StickyNoteWindow : Window
     public NoteItem Note { get; }
 
     private readonly NoteStorageService _storage;
+    private readonly Func<List<string>> _getGroups;
+    private readonly Func<List<string>> _getTags;
+    private readonly Action<NoteItem, string, List<string>> _onUpdateOrg;
     private readonly Action<NoteItem> _onChanged;
     private readonly Action _onNewNote;
     private readonly Action<NoteItem> _onHidden;
@@ -46,6 +49,9 @@ public partial class StickyNoteWindow : Window
         NoteItem note,
         NoteStorageService storage,
         bool globalDarkMode,
+        Func<List<string>> getGroups,
+        Func<List<string>> getTags,
+        Action<NoteItem, string, List<string>> onUpdateOrg,
         Action<NoteItem> onChanged,
         Action onNewNote,
         Action<NoteItem> onHidden,
@@ -55,6 +61,9 @@ public partial class StickyNoteWindow : Window
         Note = note;
         _storage = storage;
         _globalDarkMode = globalDarkMode;
+        _getGroups = getGroups;
+        _getTags = getTags;
+        _onUpdateOrg = onUpdateOrg;
         _onChanged = onChanged;
         _onNewNote = onNewNote;
         _onHidden = onHidden;
@@ -561,7 +570,9 @@ public partial class StickyNoteWindow : Window
     private void RenderTags()
     {
         TagBar.Children.Clear();
-        if (Note.Tags == null || Note.Tags.Count == 0)
+        bool hasGroup = !string.IsNullOrWhiteSpace(Note.Group);
+        bool hasTags = Note.Tags != null && Note.Tags.Count > 0;
+        if (!hasGroup && !hasTags)
         {
             TagBar.Visibility = Visibility.Collapsed;
             return;
@@ -569,24 +580,53 @@ public partial class StickyNoteWindow : Window
 
         var theme = CurrentTheme;
         TagBar.Visibility = Visibility.Visible;
-        foreach (var tag in Note.Tags)
+
+        if (hasGroup)
         {
-            var pill = new Border
+            var groupPill = new Border
             {
-                Background = theme.SurfaceBrush,
-                BorderBrush = theme.BorderBrush,
-                BorderThickness = new Thickness(1),
+                Background = theme.AccentBrush,
                 CornerRadius = new CornerRadius(9),
-                Padding = new Thickness(7, 1.5, 7, 1.5),
+                Padding = new Thickness(8, 1.5, 8, 1.5),
                 Margin = new Thickness(0, 0, 5, 4),
+                Cursor = System.Windows.Input.Cursors.Hand,
+                ToolTip = "点击更改分组与标签",
                 Child = new TextBlock
                 {
-                    Text = "#" + tag,
+                    Text = "📁 " + Note.Group,
                     FontSize = 10.5,
-                    Foreground = theme.MutedForegroundBrush
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = System.Windows.Media.Brushes.White
                 }
             };
-            TagBar.Children.Add(pill);
+            groupPill.MouseLeftButtonUp += (_, _) => OpenOrganizeDialog();
+            TagBar.Children.Add(groupPill);
+        }
+
+        if (hasTags)
+        {
+            foreach (var tag in Note.Tags!)
+            {
+                var pill = new Border
+                {
+                    Background = theme.SurfaceBrush,
+                    BorderBrush = theme.BorderBrush,
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(9),
+                    Padding = new Thickness(7, 1.5, 7, 1.5),
+                    Margin = new Thickness(0, 0, 5, 4),
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    ToolTip = "点击更改分组与标签",
+                    Child = new TextBlock
+                    {
+                        Text = "#" + tag,
+                        FontSize = 10.5,
+                        Foreground = theme.MutedForegroundBrush
+                    }
+                };
+                pill.MouseLeftButtonUp += (_, _) => OpenOrganizeDialog();
+                TagBar.Children.Add(pill);
+            }
         }
     }
 
@@ -1122,34 +1162,24 @@ public partial class StickyNoteWindow : Window
         }
     }
 
-    private void TagEditBtn_Click(object sender, RoutedEventArgs e)
-    {
-        TagInputBox.Text = string.Join(" ", Note.Tags);
-        TagPopup.IsOpen = true;
-        TagInputBox.Focus();
-        TagInputBox.SelectAll();
-    }
+    private void TagEditBtn_Click(object sender, RoutedEventArgs e) => OpenOrganizeDialog();
 
-    private void TagInputBox_KeyDown(object sender, WpfKeyEventArgs e)
+    private void OpenOrganizeDialog()
     {
-        if (e.Key == Key.Enter)
+        var dlg = new NoteOrganizeDialog(
+            noteTitle: Note.DisplayTitle,
+            currentGroup: Note.Group,
+            currentTags: Note.Tags ?? new List<string>(),
+            existingGroups: _getGroups(),
+            existingTags: _getTags(),
+            isDarkMode: _globalDarkMode)
         {
-            Note.Tags = TagInputBox.Text
-                .Split(new[] { ' ', ',', '，', ';', '；' }, StringSplitOptions.RemoveEmptyEntries)
-                .Select(t => t.Trim().TrimStart('#'))
-                .Where(t => !string.IsNullOrWhiteSpace(t))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .Take(8)
-                .ToList();
+            Owner = this
+        };
+        if (dlg.ShowDialog() == true)
+        {
+            _onUpdateOrg(Note, dlg.SelectedGroup, dlg.SelectedTags);
             RenderTags();
-            TriggerSave();
-            TagPopup.IsOpen = false;
-            e.Handled = true;
-        }
-        else if (e.Key == Key.Escape)
-        {
-            TagPopup.IsOpen = false;
-            e.Handled = true;
         }
     }
 

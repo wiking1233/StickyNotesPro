@@ -205,8 +205,8 @@
                                     ToolTip="插入代码块" Click="InsertCodeBtn_Click"/>
                             <Button x:Name="InsertImageBtn" Style="{StaticResource MiniToolBtnStyle}" Content="🖼"
                                     ToolTip="插入图片（也支持直接 Ctrl+V 粘贴截图或拖入图片）" Click="InsertImageBtn_Click"/>
-                            <Button x:Name="TagEditBtn" Style="{StaticResource MiniToolBtnStyle}" Content="🏷 标签"
-                                    ToolTip="编辑分类标签" Click="TagEditBtn_Click"/>
+                            <Button x:Name="TagEditBtn" Style="{StaticResource MiniToolBtnStyle}" Content="📁 分组/标签"
+                                    ToolTip="更改便签所属分组与分类标签" Click="TagEditBtn_Click"/>
                         </StackPanel>
 
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
@@ -267,20 +267,6 @@
                     </Border>
                 </Popup>
 
-                <!-- Tag Editor Popup -->
-                <Popup x:Name="TagPopup" PlacementTarget="{Binding ElementName=TagEditBtn}"
-                       Placement="Top" StaysOpen="False" AllowsTransparency="True">
-                    <Border Background="#FF242830" CornerRadius="8" Padding="10,8" Margin="4">
-                        <Border.Effect>
-                            <DropShadowEffect BlurRadius="10" ShadowDepth="2" Opacity="0.35"/>
-                        </Border.Effect>
-                        <StackPanel Width="220">
-                            <TextBlock Text="标签（空格或逗号分隔，回车保存）" Foreground="#FFD0D7E2" FontSize="11" Margin="0,0,0,6"/>
-                            <TextBox x:Name="TagInputBox" Background="#FF333945" Foreground="White" CaretBrush="White"
-                                     BorderThickness="0" Padding="6,4" FontSize="12" KeyDown="TagInputBox_KeyDown"/>
-                        </StackPanel>
-                    </Border>
-                </Popup>
             </Grid>
         </Border>
     </Grid>

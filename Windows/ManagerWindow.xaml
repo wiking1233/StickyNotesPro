@@ -117,7 +117,7 @@
                             <TextBox x:Name="SearchBox" Grid.Column="1" Background="Transparent" BorderThickness="0"
                                      VerticalAlignment="Center" FontSize="13" Foreground="#FF1E293B"
                                      TextChanged="SearchBox_TextChanged"/>
-                            <TextBlock x:Name="SearchPlaceholder" Grid.Column="1" Text="搜索标题、内容或标签…"
+                            <TextBlock x:Name="SearchPlaceholder" Grid.Column="1" Text="搜索标题、内容、分组或标签…"
                                        VerticalAlignment="Center" FontSize="12.5" Foreground="#FF94A3B8"
                                        IsHitTestVisible="False"/>
                         </Grid>
@@ -128,9 +128,25 @@
             </StackPanel>
         </Border>
 
-        <!-- Filter Bar -->
+        <!-- Filter Bar (Groups + Tags) -->
         <Border x:Name="FilterBarBorder" Grid.Row="1" Background="#FFF8FAFC" BorderBrush="#FFE5E9F0" BorderThickness="0,0,0,1" Padding="18,8">
-            <WrapPanel x:Name="FilterTabsPanel" VerticalAlignment="Center"/>
+            <StackPanel>
+                <!-- Group Row -->
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <WrapPanel x:Name="GroupTabsPanel" Grid.Column="0" VerticalAlignment="Center"/>
+                    <Button x:Name="ManageGroupTagBtn" Grid.Column="1" Style="{StaticResource GhostBtn}"
+                            Content="⚙ 管理分组/标签" FontSize="11.5" Padding="9,4" Margin="8,0,0,0"
+                            VerticalAlignment="Top" ToolTip="新建、重命名或删除分组与标签"
+                            Click="ManageGroupTagBtn_Click"/>
+                </Grid>
+
+                <!-- Tag Row -->
+                <WrapPanel x:Name="TagTabsPanel" Margin="0,6,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
         </Border>
 
         <!-- Notes Card Grid -->
