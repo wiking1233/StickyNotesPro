@@ -25,6 +25,8 @@ public partial class ManagerWindow : Window
     private Func<List<string>> _getGroups = () => new();
     private Func<List<string>> _getTags = () => new();
     private Action _onNewNote = () => { };
+    private Action _onOpenDocumentDialog = () => { };
+    private Action<IEnumerable<string>> _onOpenDocuments = _ => { };
     private Action<NoteItem> _onOpenNote = _ => { };
     private Action<NoteItem> _onTogglePin = _ => { };
     private Action<NoteItem> _onDeleteNote = _ => { };
@@ -67,6 +69,8 @@ public partial class ManagerWindow : Window
         Func<List<string>> getGroups,
         Func<List<string>> getTags,
         Action onNewNote,
+        Action onOpenDocumentDialog,
+        Action<IEnumerable<string>> onOpenDocuments,
         Action<NoteItem> onOpenNote,
         Action<NoteItem> onTogglePin,
         Action<NoteItem> onDeleteNote,
@@ -89,6 +93,8 @@ public partial class ManagerWindow : Window
         _getGroups = getGroups;
         _getTags = getTags;
         _onNewNote = onNewNote;
+        _onOpenDocumentDialog = onOpenDocumentDialog;
+        _onOpenDocuments = onOpenDocuments;
         _onOpenNote = onOpenNote;
         _onTogglePin = onTogglePin;
         _onDeleteNote = onDeleteNote;
@@ -142,7 +148,7 @@ public partial class ManagerWindow : Window
             SearchPlaceholder.Foreground = new WpfBrush(WpfColor.FromRgb(128, 140, 158));
 
             DarkModeBtn.Content = "☀ 日间";
-            foreach (var btn in new[] { DarkModeBtn, ShowAllBtn, HideAllBtn, ExportAllBtn, OpenFolderBtn, UpdateBtn, ManageGroupTagBtn })
+            foreach (var btn in new[] { OpenDocBtn, DarkModeBtn, ShowAllBtn, HideAllBtn, ExportAllBtn, OpenFolderBtn, UpdateBtn, ManageGroupTagBtn })
             {
                 btn.Background = new WpfBrush(WpfColor.FromRgb(38, 43, 53));
                 btn.Foreground = new WpfBrush(WpfColor.FromRgb(226, 232, 240));
@@ -170,7 +176,7 @@ public partial class ManagerWindow : Window
             SearchPlaceholder.Foreground = new WpfBrush(WpfColor.FromRgb(148, 163, 184));
 
             DarkModeBtn.Content = "🌙 夜间";
-            foreach (var btn in new[] { DarkModeBtn, ShowAllBtn, HideAllBtn, ExportAllBtn, OpenFolderBtn, UpdateBtn, ManageGroupTagBtn })
+            foreach (var btn in new[] { OpenDocBtn, DarkModeBtn, ShowAllBtn, HideAllBtn, ExportAllBtn, OpenFolderBtn, UpdateBtn, ManageGroupTagBtn })
             {
                 btn.Background = System.Windows.Media.Brushes.White;
                 btn.Foreground = new WpfBrush(WpfColor.FromRgb(51, 65, 85));
@@ -876,6 +882,39 @@ public partial class ManagerWindow : Window
     }
 
     private void NewNoteBtn_Click(object sender, RoutedEventArgs e) => _onNewNote();
+    private void OpenDocBtn_Click(object sender, RoutedEventArgs e) => _onOpenDocumentDialog();
+
+    private void Window_DragOver(object sender, System.Windows.DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop))
+        {
+            var files = e.Data.GetData(System.Windows.DataFormats.FileDrop) as string[];
+            if (files != null && files.Any(Services.DocumentImportService.IsSupportedDocumentExtension))
+            {
+                e.Effects = System.Windows.DragDropEffects.Copy;
+                e.Handled = true;
+                return;
+            }
+        }
+        e.Effects = System.Windows.DragDropEffects.None;
+    }
+
+    private void Window_Drop(object sender, System.Windows.DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop))
+        {
+            var files = e.Data.GetData(System.Windows.DataFormats.FileDrop) as string[];
+            if (files != null)
+            {
+                var docs = files.Where(Services.DocumentImportService.IsSupportedDocumentExtension).ToList();
+                if (docs.Count > 0)
+                {
+                    _onOpenDocuments(docs);
+                    e.Handled = true;
+                }
+            }
+        }
+    }
     private void DarkModeBtn_Click(object sender, RoutedEventArgs e) => _onToggleDarkMode();
     private void ShowAllBtn_Click(object sender, RoutedEventArgs e) => _onShowAll();
     private void HideAllBtn_Click(object sender, RoutedEventArgs e) => _onHideAll();

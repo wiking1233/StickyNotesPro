@@ -17,6 +17,7 @@ public sealed class TrayIconService : IDisposable
     private bool _disposed;
 
     public event Action? NewNoteRequested;
+    public event Action? OpenDocumentRequested;
     public event Action? OpenManagerRequested;
     public event Action? ToggleShowHideRequested;
     public event Action? ShowAllRequested;
@@ -49,6 +50,7 @@ public sealed class TrayIconService : IDisposable
 
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("新建便签 (Ctrl+Alt+N)", null, (_, _) => NewNoteRequested?.Invoke());
+        menu.Items.Add("打开文档 (md / txt / docx…)", null, (_, _) => OpenDocumentRequested?.Invoke());
         menu.Items.Add("便签管理总览 (Ctrl+Alt+M)", null, (_, _) => OpenManagerRequested?.Invoke());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("显示所有便签", null, (_, _) => ShowAllRequested?.Invoke());

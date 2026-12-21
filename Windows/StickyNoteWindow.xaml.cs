@@ -35,6 +35,7 @@ public partial class StickyNoteWindow : Window
     private readonly Func<List<string>> _getGroups;
     private readonly Func<List<string>> _getTags;
     private readonly Action<NoteItem, string, List<string>> _onUpdateOrg;
+    private readonly Action<IEnumerable<string>> _onOpenDocuments;
     private readonly Action<NoteItem> _onChanged;
     private readonly Action _onNewNote;
     private readonly Action<NoteItem> _onHidden;
@@ -52,6 +53,7 @@ public partial class StickyNoteWindow : Window
         Func<List<string>> getGroups,
         Func<List<string>> getTags,
         Action<NoteItem, string, List<string>> onUpdateOrg,
+        Action<IEnumerable<string>> onOpenDocuments,
         Action<NoteItem> onChanged,
         Action onNewNote,
         Action<NoteItem> onHidden,
@@ -64,6 +66,7 @@ public partial class StickyNoteWindow : Window
         _getGroups = getGroups;
         _getTags = getTags;
         _onUpdateOrg = onUpdateOrg;
+        _onOpenDocuments = onOpenDocuments;
         _onChanged = onChanged;
         _onNewNote = onNewNote;
         _onHidden = onHidden;
@@ -1134,7 +1137,7 @@ public partial class StickyNoteWindow : Window
         if (e.Data.GetDataPresent(WpfDataFormats.FileDrop))
         {
             var files = e.Data.GetData(WpfDataFormats.FileDrop) as string[];
-            if (files != null && files.Any(NoteStorageService.IsSupportedImageExtension))
+            if (files != null && files.Any(f => NoteStorageService.IsSupportedImageExtension(f) || DocumentImportService.IsSupportedDocumentExtension(f)))
             {
                 e.Effects = WpfDragDropEffects.Copy;
                 e.Handled = true;
@@ -1156,6 +1159,13 @@ public partial class StickyNoteWindow : Window
                 if (images.Count > 0)
                 {
                     InsertImageFiles(images);
+                    e.Handled = true;
+                }
+
+                var docs = files.Where(DocumentImportService.IsSupportedDocumentExtension).ToList();
+                if (docs.Count > 0)
+                {
+                    _onOpenDocuments(docs);
                     e.Handled = true;
                 }
             }

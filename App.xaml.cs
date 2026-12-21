@@ -16,6 +16,7 @@ public partial class App : WpfApplication
 {
     private const string MutexName = "StickyNotesPro_SingleInstance_Mutex_V1";
     private const string ActivateEventName = "StickyNotesPro_Activate_Event_V1";
+    private static readonly string PendingOpenQueuePath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "StickyNotesPro_OpenQueue.txt");
 
     private Mutex? _singleInstanceMutex;
     private EventWaitHandle? _activateEvent;
@@ -38,7 +39,17 @@ public partial class App : WpfApplication
         _singleInstanceMutex = new Mutex(true, MutexName, out bool createdNew);
         if (!createdNew)
         {
-            // Signal the already-running instance to bring windows to front instead of showing an error box
+            // Forward any document file arguments to the running instance and wake it up
+            try
+            {
+                var fileArgs = e.Args.Where(p => System.IO.File.Exists(p) && DocumentImportService.IsSupportedDocumentExtension(p)).ToList();
+                if (fileArgs.Count > 0)
+                {
+                    System.IO.File.AppendAllLines(PendingOpenQueuePath, fileArgs);
+                }
+            }
+            catch { }
+
             try
             {
                 using var existingEvent = EventWaitHandle.OpenExisting(ActivateEventName);
@@ -61,6 +72,8 @@ public partial class App : WpfApplication
             getGroups: GetAllGroups,
             getTags: GetAllTags,
             onNewNote: CreateAndShowNewNote,
+            onOpenDocumentDialog: OpenDocumentDialog,
+            onOpenDocuments: OpenDocumentsAsNotes,
             onOpenNote: OpenNoteWindow,
             onTogglePin: TogglePinNote,
             onDeleteNote: DeleteNote,
@@ -82,9 +95,16 @@ public partial class App : WpfApplication
         SetupTray();
         SetupHotkeys();
 
-        // Restore open notes and bring to front
+        // Restore open notes and open any document passed via command-line arguments
         var openNotes = _notes.Where(n => n.IsOpen).ToList();
-        if (openNotes.Count > 0)
+        var startupDocs = e.Args
+            .Where(p => System.IO.File.Exists(p) && DocumentImportService.IsSupportedDocumentExtension(p))
+            .ToList();
+        if (startupDocs.Count > 0)
+        {
+            OpenDocumentsAsNotes(startupDocs);
+        }
+        else if (openNotes.Count > 0)
         {
             foreach (var note in openNotes)
             {
@@ -113,8 +133,16 @@ public partial class App : WpfApplication
                 {
                     Dispatcher.BeginInvoke(() =>
                     {
-                        ShowAllOpenNotes();
-                        OpenManagerWindow();
+                        var queuedDocs = ConsumePendingOpenQueue();
+                        if (queuedDocs.Count > 0)
+                        {
+                            OpenDocumentsAsNotes(queuedDocs);
+                        }
+                        else
+                        {
+                            ShowAllOpenNotes();
+                            OpenManagerWindow();
+                        }
                     });
                 }
                 else
@@ -134,6 +162,7 @@ public partial class App : WpfApplication
     {
         _tray = new TrayIconService();
         _tray.NewNoteRequested += () => Dispatcher.Invoke(CreateAndShowNewNote);
+        _tray.OpenDocumentRequested += () => Dispatcher.Invoke(OpenDocumentDialog);
         _tray.OpenManagerRequested += () => Dispatcher.Invoke(OpenManagerWindow);
         _tray.ToggleShowHideRequested += () => Dispatcher.Invoke(ToggleAllNotesVisibility);
         _tray.ShowAllRequested += () => Dispatcher.Invoke(ShowAllOpenNotes);
@@ -198,6 +227,7 @@ public partial class App : WpfApplication
                 getGroups: GetAllGroups,
                 getTags: GetAllTags,
                 onUpdateOrg: UpdateNoteOrganization,
+                onOpenDocuments: OpenDocumentsAsNotes,
                 onChanged: _ => SaveAllAndRefresh(),
                 onNewNote: CreateAndShowNewNote,
                 onHidden: _ => SaveAllAndRefresh(),
@@ -354,6 +384,83 @@ public partial class App : WpfApplication
         foreach (var win in _windows.Values)
         {
             win.SetDarkMode(_settings.IsDarkMode);
+        }
+    }
+
+    private List<string> ConsumePendingOpenQueue()
+    {
+        try
+        {
+            if (!System.IO.File.Exists(PendingOpenQueuePath)) return new List<string>();
+            var lines = System.IO.File.ReadAllLines(PendingOpenQueuePath)
+                .Select(l => l.Trim())
+                .Where(l => !string.IsNullOrWhiteSpace(l) && System.IO.File.Exists(l))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            System.IO.File.Delete(PendingOpenQueuePath);
+            return lines;
+        }
+        catch
+        {
+            return new List<string>();
+        }
+    }
+
+    private void OpenDocumentDialog()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "打开文档为便签（支持 md / txt / docx / rtf / json 等）",
+            Filter = DocumentImportService.OpenFileDialogFilter,
+            Multiselect = true,
+            CheckFileExists = true
+        };
+        if (dialog.ShowDialog() == true && dialog.FileNames.Length > 0)
+        {
+            OpenDocumentsAsNotes(dialog.FileNames);
+        }
+    }
+
+    private void OpenDocumentsAsNotes(IEnumerable<string> filePaths)
+    {
+        var errors = new List<string>();
+        var opened = new List<NoteItem>();
+
+        foreach (var path in filePaths.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var note = DocumentImportService.ImportFileAsNote(path);
+                int offset = (_cascadeIndex++ % 8) * 28;
+                note.Left = 180 + offset;
+                note.Top = 120 + offset;
+
+                _notes.Insert(0, note);
+                EnsureGroupSaved(note.Group);
+                opened.Add(note);
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"{System.IO.Path.GetFileName(path)}：{ex.Message}");
+            }
+        }
+
+        if (opened.Count > 0)
+        {
+            SaveAllAndRefresh();
+            foreach (var note in opened)
+            {
+                OpenNoteWindow(note, activate: true);
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            WpfMessageBox.Show(
+                "以下文档未能打开：\n" + string.Join("\n", errors),
+                "打开文档失败",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
         }
     }
 

@@ -8,6 +8,9 @@
         MinHeight="460"
         WindowStartupLocation="CenterScreen"
         Background="#FFF4F6FA"
+        AllowDrop="True"
+        PreviewDragOver="Window_DragOver"
+        PreviewDrop="Window_Drop"
         FontFamily="Microsoft YaHei UI, Segoe UI, sans-serif">
 
     <Window.Resources>
@@ -90,7 +93,8 @@
                     </StackPanel>
 
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Style="{StaticResource PrimaryBtn}" Content="＋ 新建便签" Click="NewNoteBtn_Click" Margin="0,0,8,0"/>
+                        <Button Style="{StaticResource PrimaryBtn}" Content="＋ 新建便签" Click="NewNoteBtn_Click" Margin="0,0,6,0" Padding="12,7"/>
+                        <Button x:Name="OpenDocBtn" Style="{StaticResource GhostBtn}" Content="📄 打开文档" ToolTip="打开 .md / .txt / .docx / .rtf / .json 等文档（也支持直接拖入窗口）" Click="OpenDocBtn_Click" Margin="0,0,6,0"/>
                         <Button x:Name="DarkModeBtn" Style="{StaticResource GhostBtn}" Content="🌙 夜间" ToolTip="切换全局日间/夜间护眼模式" Click="DarkModeBtn_Click" Margin="0,0,6,0"/>
                         <Button x:Name="ShowAllBtn" Style="{StaticResource GhostBtn}" Content="全部显示" Click="ShowAllBtn_Click" Margin="0,0,6,0"/>
                         <Button x:Name="HideAllBtn" Style="{StaticResource GhostBtn}" Content="全部隐藏" Click="HideAllBtn_Click" Margin="0,0,6,0"/>
