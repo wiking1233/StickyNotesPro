@@ -53,16 +53,20 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -101,6 +105,9 @@ import com.wiking.stickynotespro.ui.MarkdownPreview
 import com.wiking.stickynotespro.ui.NoteImageView
 import com.wiking.stickynotespro.ui.joinEditorSegments
 import com.wiking.stickynotespro.ui.splitContentIntoEditorSegments
+import com.wiking.stickynotespro.update.AndroidReleaseInfo
+import com.wiking.stickynotespro.update.FallbackMirror
+import com.wiking.stickynotespro.update.UpdateManager
 import com.wiking.stickynotespro.widget.StickyNoteWidgetProvider
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -320,7 +327,8 @@ private fun StickyNotesApp(
                     onUpdatePrefs(nextPrefs)
                     onFlushSave()
                     onRefreshWidget()
-                }
+                },
+                onUpdatePrefs = onUpdatePrefs
             )
         }
     }
@@ -339,9 +347,11 @@ private fun NotesListScreen(
     onOpenNote: (NoteItem) -> Unit,
     onTogglePin: (NoteItem) -> Unit,
     onDeleteNote: (NoteItem) -> Unit,
-    onImported: (AppPrefs) -> Unit
+    onImported: (AppPrefs) -> Unit,
+    onUpdatePrefs: (AppPrefs) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val isDark = prefs.isDarkMode
     var query by remember { mutableStateOf("") }
     var activeGroup by remember { mutableStateOf("ALL") }
@@ -351,6 +361,63 @@ private fun NotesListScreen(
 
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
     var importPreview by remember { mutableStateOf<BackupPreview?>(null) }
+
+    // Auto-update states
+    var showUpdateMenu by remember { mutableStateOf(false) }
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var availableRelease by remember { mutableStateOf<AndroidReleaseInfo?>(null) }
+    var downloadJob by remember { mutableStateOf<Job?>(null) }
+    var downloadProgress by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+    var pendingInstallApk by remember { mutableStateOf<java.io.File?>(null) }
+    var showUnknownSourceDialog by remember { mutableStateOf(false) }
+    var fallbackMirrorDialog by remember { mutableStateOf<Pair<String, FallbackMirror>?>(null) }
+
+    fun runUpdateCheck(isAutomatic: Boolean) {
+        if (checkingUpdate) return
+        checkingUpdate = true
+        scope.launch {
+            runCatching {
+                UpdateManager.checkLatestRelease(BuildConfig.VERSION_NAME)
+            }.onSuccess { release ->
+                checkingUpdate = false
+                onUpdatePrefs(prefs.copy(lastUpdateCheckEpochMs = System.currentTimeMillis()))
+                val cmp = UpdateManager.compareSemVer(release.androidVersionString, BuildConfig.VERSION_NAME)
+                if (cmp <= 0) {
+                    if (!isAutomatic) {
+                        Toast.makeText(
+                            context,
+                            "当前已是最新版本（v${BuildConfig.VERSION_NAME}）",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                } else if (!isAutomatic || UpdateManager.shouldNotifyUpdate(
+                        BuildConfig.VERSION_NAME,
+                        release,
+                        prefs.skippedUpdateVersion
+                    )
+                ) {
+                    availableRelease = release
+                }
+            }.onFailure { ex ->
+                checkingUpdate = false
+                if (!isAutomatic) {
+                    val mirror = UpdateManager.fetchFallbackMirror(BuildConfig.VERSION_NAME)
+                    fallbackMirrorDialog = (ex.message ?: "网络连接失败") to mirror
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (UpdateManager.shouldAutoCheck(
+                enabled = prefs.autoCheckUpdates,
+                lastCheckEpochMs = prefs.lastUpdateCheckEpochMs,
+                nowEpochMs = System.currentTimeMillis()
+            )
+        ) {
+            runUpdateCheck(isAutomatic = true)
+        }
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip")
@@ -468,6 +535,35 @@ private fun NotesListScreen(
                     )
                 }
 
+                Box {
+                    IconButton(onClick = { showUpdateMenu = true }) {
+                        Icon(Icons.Filled.SystemUpdate, contentDescription = "检查更新")
+                    }
+                    DropdownMenu(
+                        expanded = showUpdateMenu,
+                        onDismissRequest = { showUpdateMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(if (checkingUpdate) "正在检查更新…" else "检查更新（v${BuildConfig.VERSION_NAME}）") },
+                            onClick = {
+                                showUpdateMenu = false
+                                runUpdateCheck(isAutomatic = false)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("启动自动检查：${if (prefs.autoCheckUpdates) "开" else "关"}") },
+                            onClick = {
+                                showUpdateMenu = false
+                                onUpdatePrefs(prefs.copy(autoCheckUpdates = !prefs.autoCheckUpdates))
+                                Toast.makeText(
+                                    context,
+                                    "已${if (!prefs.autoCheckUpdates) "开启" else "关闭"}自动检查更新",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        )
+                    }
+                }
                 IconButton(onClick = {
                     val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
                     exportLauncher.launch("StickyNotesPro_backup_$stamp.zip")
@@ -732,6 +828,148 @@ private fun NotesListScreen(
                         pendingImportUri = null
                     }) { Text("取消") }
                 }
+            }
+        )
+    }
+
+    availableRelease?.let { release ->
+        AlertDialog(
+            onDismissRequest = { availableRelease = null },
+            title = { Text("发现新版本 v${release.androidVersionString}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("当前版本：v${BuildConfig.VERSION_NAME} → 最新版本：v${release.androidVersionString}")
+                    Text(
+                        UpdateManager.summarizeNotes(release.notes, 420),
+                        fontSize = 12.5.sp
+                    )
+                    Text(
+                        if (release.expectedSha256 != null) "下载后将自动校验 SHA-256，校验失败会删除并阻止安装。"
+                        else "下载后将拉起系统安装器完成更新。",
+                        fontSize = 11.5.sp,
+                        color = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    availableRelease = null
+                    downloadProgress = 0L to release.apkSize
+                    downloadJob = scope.launch {
+                        runCatching {
+                            UpdateManager.downloadAndVerifyApk(
+                                context = context,
+                                release = release,
+                                currentVersionName = BuildConfig.VERSION_NAME,
+                                onProgress = { done, total -> downloadProgress = done to total }
+                            )
+                        }.onSuccess { apkFile ->
+                            downloadProgress = null
+                            downloadJob = null
+                            if (UpdateManager.canRequestPackageInstalls(context)) {
+                                UpdateManager.launchApkInstaller(context, apkFile)
+                            } else {
+                                pendingInstallApk = apkFile
+                                showUnknownSourceDialog = true
+                            }
+                        }.onFailure { ex ->
+                            downloadProgress = null
+                            downloadJob = null
+                            if (ex !is kotlinx.coroutines.CancellationException) {
+                                val mirror = UpdateManager.fetchFallbackMirror(BuildConfig.VERSION_NAME)
+                                fallbackMirrorDialog = (ex.message ?: "下载失败") to mirror
+                            }
+                        }
+                    }
+                }) { Text("立即下载") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        onUpdatePrefs(prefs.copy(skippedUpdateVersion = release.androidVersionString))
+                        availableRelease = null
+                        Toast.makeText(context, "已跳过 v${release.androidVersionString}", Toast.LENGTH_SHORT).show()
+                    }) { Text("跳过此版本") }
+                    TextButton(onClick = { availableRelease = null }) { Text("稍后") }
+                }
+            }
+        )
+    }
+
+    downloadProgress?.let { (done, total) ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("正在下载更新…") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (total > 0L) {
+                        LinearProgressIndicator(
+                            progress = { (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text("已下载 ${done / 1024} KB / ${total / 1024} KB（${(done * 100 / total).coerceIn(0, 100)}%）")
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text("已下载 ${done / 1024} KB…")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    downloadJob?.cancel()
+                    downloadJob = null
+                    downloadProgress = null
+                    Toast.makeText(context, "已取消下载", Toast.LENGTH_SHORT).show()
+                }) { Text("取消下载") }
+            }
+        )
+    }
+
+    if (showUnknownSourceDialog) {
+        AlertDialog(
+            onDismissRequest = { showUnknownSourceDialog = false },
+            title = { Text("需要安装未知应用权限") },
+            text = { Text("APK 已下载并通过校验。请在系统设置中允许 StickyNotes Pro 安装未知应用，返回后点击「继续安装」。") },
+            confirmButton = {
+                Button(onClick = {
+                    val apk = pendingInstallApk
+                    if (apk != null && UpdateManager.canRequestPackageInstalls(context)) {
+                        showUnknownSourceDialog = false
+                        UpdateManager.launchApkInstaller(context, apk)
+                    } else {
+                        UpdateManager.openUnknownSourcesSettings(context)
+                    }
+                }) { Text("去设置 / 继续安装") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUnknownSourceDialog = false }) { Text("稍后") }
+            }
+        )
+    }
+
+    fallbackMirrorDialog?.let { (errMsg, mirror) ->
+        AlertDialog(
+            onDismissRequest = { fallbackMirrorDialog = null },
+            title = { Text("更新检查或下载失败") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(errMsg, fontSize = 12.5.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text("国内镜像（蓝奏云，当前镜像 v${mirror.version}）：", fontWeight = FontWeight.Medium)
+                    Text(mirror.lanzouUrl, fontSize = 12.sp)
+                    Text("提取码：${mirror.extractCode}", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(mirror.lanzouUrl)))
+                    }
+                    fallbackMirrorDialog = null
+                }) { Text("打开蓝奏云") }
+            },
+            dismissButton = {
+                TextButton(onClick = { fallbackMirrorDialog = null }) { Text("关闭") }
             }
         )
     }

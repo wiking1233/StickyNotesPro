@@ -91,7 +91,7 @@ public partial class App : WpfApplication
             onExportBackupZip: ExportBackupZip,
             onImportBackupZip: ImportBackupZip,
             onToggleDarkMode: ToggleDarkMode,
-            onCheckUpdate: () => _ = CheckForUpdatesAsync(),
+            onCheckUpdate: () => _ = CheckForUpdatesAsync(isAutomatic: false),
             resolveImagePath: _storage.ResolveImagePath,
             isDarkMode: _settings.IsDarkMode,
             storageHint: loadResult.IsWriteBlocked
@@ -138,6 +138,12 @@ public partial class App : WpfApplication
         else
         {
             OpenManagerWindow();
+        }
+
+        // Daily automatic update check (non-blocking, silent on network failure)
+        if (UpdateService.ShouldAutoCheck(_settings.AutoCheckUpdates, _settings.LastUpdateCheckUtc, DateTime.UtcNow))
+        {
+            _ = CheckForUpdatesAsync(isAutomatic: true);
         }
     }
 
@@ -193,7 +199,7 @@ public partial class App : WpfApplication
         _tray.HideAllRequested += () => Dispatcher.Invoke(HideAllNotes);
         _tray.OpenDataFolderRequested += () => Dispatcher.Invoke(OpenDataFolder);
         _tray.ToggleDarkModeRequested += () => Dispatcher.Invoke(ToggleDarkMode);
-        _tray.CheckUpdateRequested += () => Dispatcher.Invoke(() => _ = CheckForUpdatesAsync());
+        _tray.CheckUpdateRequested += () => Dispatcher.Invoke(() => _ = CheckForUpdatesAsync(isAutomatic: false));
         _tray.ExitRequested += () => Dispatcher.Invoke(ExitApplication);
     }
 
@@ -341,54 +347,86 @@ public partial class App : WpfApplication
 
     private bool _checkingUpdate = false;
 
-    private async System.Threading.Tasks.Task CheckForUpdatesAsync()
+    private async System.Threading.Tasks.Task CheckForUpdatesAsync(bool isAutomatic)
     {
         if (_checkingUpdate) return;
         _checkingUpdate = true;
-        _manager?.SetUpdateCheckingState(true);
+        if (!isAutomatic) _manager?.SetUpdateCheckingState(true);
 
         try
         {
             var latest = await UpdateService.CheckLatestReleaseAsync();
-            if (latest.ParsedVersion <= UpdateService.CurrentVersion)
+            _settings.LastUpdateCheckUtc = DateTime.UtcNow;
+            _storage.SaveSettings(_settings);
+
+            if (UpdateService.CompareVersions(latest.ParsedVersion, UpdateService.CurrentVersion) <= 0)
             {
-                WpfMessageBox.Show(
-                    $"当前已是最新版本（{UpdateService.CurrentVersionTag}），无需更新。",
-                    "检查更新",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Information);
+                if (!isAutomatic)
+                {
+                    WpfMessageBox.Show(
+                        $"当前已是最新版本（{UpdateService.CurrentVersionTag}），无需更新。\n\n自动检查更新：已{(_settings.AutoCheckUpdates ? "开启" : "关闭")}（每天最多一次）",
+                        "检查更新",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                }
                 return;
             }
 
-            var notesPreview = string.IsNullOrWhiteSpace(latest.Notes)
-                ? "包含最新功能优化与修复。"
-                : (latest.Notes.Length > 300 ? latest.Notes[..300] + "…" : latest.Notes);
+            if (isAutomatic && !UpdateService.ShouldNotifyRelease(UpdateService.CurrentVersion, latest, _settings.SkippedUpdateVersion))
+            {
+                return;
+            }
 
-            var confirm = WpfMessageBox.Show(
-                $"发现 GitHub 新版本：{latest.TagName}（当前 {UpdateService.CurrentVersionTag}）\n\n更新说明：\n{notesPreview}\n\n是否立即下载并自动更新？（不会影响你的便签与图片数据）",
-                "发现新版本",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Question);
+            var prompt = new UpdateDialogWindow(latest, UpdateService.CurrentVersionTag, _settings.IsDarkMode);
+            prompt.ShowDialog();
 
-            if (confirm != MessageBoxResult.Yes) return;
+            if (prompt.Choice == UpdatePromptChoice.SkipVersion)
+            {
+                _settings.SkippedUpdateVersion = latest.TagName;
+                _storage.SaveSettings(_settings);
+                return;
+            }
 
-            var batPath = await UpdateService.DownloadAndPrepareUpdateScriptAsync(latest);
-            _storage.SaveAll(_notes);
+            if (prompt.Choice != UpdatePromptChoice.DownloadNow)
+                return;
+
+            var batPath = await UpdateDialogWindow.ShowDownloadProgressAsync(
+                latest,
+                UpdateService.CurrentVersionTag,
+                _settings.IsDarkMode);
+
+            if (string.IsNullOrEmpty(batPath))
+            {
+                return; // user cancelled
+            }
+
+            if (!_storage.IsWriteBlocked)
+            {
+                _storage.FlushPendingSave();
+                _storage.SaveAll(_notes);
+            }
             UpdateService.LaunchUpdateScript(batPath);
             ExitApplication();
         }
         catch (Exception ex)
         {
-            var openPage = WpfMessageBox.Show(
-                $"检查或下载 GitHub 更新失败：\n{ex.Message}\n\n是否打开浏览器前往 GitHub Releases 页面手动查看？",
+            if (isAutomatic)
+            {
+                // Auto check must fail silently without disturbing the user.
+                return;
+            }
+
+            var mirror = await UpdateService.FetchFallbackMirrorAsync();
+            var openMirror = WpfMessageBox.Show(
+                $"检查或下载 GitHub 更新失败：\n{ex.Message}\n\n可使用蓝奏云国内镜像手动下载（当前镜像版本 v{mirror.Version}）：\n{mirror.LanzouUrl}\n提取码：{mirror.ExtractCode}\n\n是否立即打开浏览器前往蓝奏云镜像？",
                 "更新检查失败",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Warning);
-            if (openPage == MessageBoxResult.Yes)
+            if (openMirror == MessageBoxResult.Yes)
             {
                 try
                 {
-                    Process.Start(new ProcessStartInfo("https://github.com/wiking1233/StickyNotesPro/releases") { UseShellExecute = true });
+                    Process.Start(new ProcessStartInfo(mirror.LanzouUrl) { UseShellExecute = true });
                 }
                 catch { }
             }
@@ -396,7 +434,7 @@ public partial class App : WpfApplication
         finally
         {
             _checkingUpdate = false;
-            _manager?.SetUpdateCheckingState(false);
+            if (!isAutomatic) _manager?.SetUpdateCheckingState(false);
         }
     }
 

@@ -15,6 +15,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -129,7 +130,16 @@ class NoteRepository(private val dataDir: File) {
                 ?.mapNotNull { it.jsonPrimitive.contentOrNull?.trim() }
                 ?.filter { it.isNotEmpty() }
                 ?: emptyList()
-            AppPrefs(isDarkMode = dark, customGroups = groups)
+            val autoCheck = (lower["autocheckupdates"] as? JsonPrimitive)?.booleanOrNull ?: true
+            val lastCheck = (lower["lastupdatecheckepochms"] as? JsonPrimitive)?.longOrNull ?: 0L
+            val skipped = (lower["skippedupdateversion"] as? JsonPrimitive)?.contentOrNull ?: ""
+            AppPrefs(
+                isDarkMode = dark,
+                customGroups = groups,
+                autoCheckUpdates = autoCheck,
+                lastUpdateCheckEpochMs = lastCheck,
+                skippedUpdateVersion = skipped
+            )
         }.getOrDefault(AppPrefs())
     }
 
@@ -138,6 +148,9 @@ class NoteRepository(private val dataDir: File) {
         val obj = buildJsonObject {
             put("IsDarkMode", JsonPrimitive(prefs.isDarkMode))
             put("CustomGroups", JsonArray(prefs.customGroups.map { JsonPrimitive(it) }))
+            put("AutoCheckUpdates", JsonPrimitive(prefs.autoCheckUpdates))
+            put("LastUpdateCheckEpochMs", JsonPrimitive(prefs.lastUpdateCheckEpochMs))
+            put("SkippedUpdateVersion", JsonPrimitive(prefs.skippedUpdateVersion))
         }
         atomicWrite(settingsFile, json.encodeToString(JsonObject.serializer(), obj))
     }
