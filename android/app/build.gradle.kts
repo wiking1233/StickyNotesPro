@@ -1,9 +1,33 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
 }
+
+val signingPropsFile = run {
+    val envPath = System.getenv("SIGNING_PROPERTIES_PATH")
+    val candidates = listOfNotNull(
+        envPath?.let { file(it) },
+        file("F:/软件开发/keys/signing.properties"),
+        rootProject.file("signing.properties")
+    )
+    candidates.firstOrNull { it.exists() && it.isFile }
+}
+
+val signingProps = Properties().apply {
+    if (signingPropsFile != null) {
+        signingPropsFile.bufferedReader(Charsets.UTF_8).use { load(it) }
+    }
+}
+
+val hasReleaseSigning = signingPropsFile != null &&
+    !signingProps.getProperty("storeFile").isNullOrBlank() &&
+    !signingProps.getProperty("storePassword").isNullOrBlank() &&
+    !signingProps.getProperty("keyAlias").isNullOrBlank() &&
+    !signingProps.getProperty("keyPassword").isNullOrBlank()
 
 android {
     namespace = "com.wiking.stickynotespro"
@@ -21,9 +45,23 @@ android {
         }
     }
 
+    if (hasReleaseSigning) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(signingProps.getProperty("storeFile").trim())
+                storePassword = signingProps.getProperty("storePassword")
+                keyAlias = signingProps.getProperty("keyAlias").trim()
+                keyPassword = signingProps.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

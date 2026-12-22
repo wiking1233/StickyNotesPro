@@ -152,22 +152,16 @@ dotnet run --project tests\StickyNotesPro.Tests\StickyNotesPro.Tests.csproj -c R
 
 ## 五、Release 签名方案与待用户确认事项
 
-### Release 签名方案（密码绝不写进代码或仓库）
-1. 在仓库外（如 `C:\Users\老者\.android-keys\`）生成私钥：
-   ```powershell
-   keytool -genkeypair -v -keystore stickynotespro-release.jks -alias stickynotespro -keyalg RSA -keysize 2048 -validity 10000
-   ```
-2. 在 `android/signing.properties`（已被 `.gitignore` 忽略）或环境变量中配置：
-   ```properties
-   STORE_FILE=C:/Users/老者/.android-keys/stickynotespro-release.jks
-   STORE_PASSWORD=<自行填写>
-   KEY_ALIAS=stickynotespro
-   KEY_PASSWORD=<自行填写>
-   ```
-3. 后续在 `android/app/build.gradle.kts` 中仅读取环境变量/外部 `signing.properties` 来组装 release 包。
-
-### 需要用户确认的事项
-1. 是否需要我继续在纯英文 `GRADLE_USER_HOME` 下跑通安卓 `testDebugUnitTest` JUnit 用例（或将项目软链/复制验证）。
-2. 是否需要配置正式 **Release 签名**（请自行生成 keystore 并决定保存位置与密码，不要发到对话里）。
-3. 是否将本地桌面版 **1.8.0 编译产物覆盖安装** 到你当前使用的目录（请先自行备份真实 `data/`）。
-4. 审阅完毕后，是否将 `feat/android-kotlin-v1` 分支 **push 到 GitHub**、合并 `main` 并准备发布 Release。
+### 正式 Release 签名与发布产物（已验证，不含任何密码）
+- **安卓正式签名 APK**：`StickyNotesPro-Android-v1.0.0.apk`（源路径 `android/app/build/outputs/apk/release/app-release.apk`）
+  - `versionName` / `versionCode`：`1.0.0` / `1`
+  - 大小：`10,953,108` 字节（约 `10.45 MB`）
+  - SHA-256：`23BFA7006A90A408F66271E15196B542E211A6FFC607288F0F8DC73DB904803A`
+  - 证书 DN：`CN=wangjiajie, OU=o, O=o, L=o, ST=o, C=n`
+  - 证书 SHA-256 指纹：`a6fd770a454e630a42fc851a90ed3981ccf04f6296a3a254b9af8bf292cb8813`
+- **桌面发布包**：`StickyNotesPro-win-x64.zip`（v1.8.0，`.NET 9 win-x64` 框架依赖）
+  - 大小：`241,335` 字节（约 `235.7 KB`）
+  - SHA-256：`A086464FE4146B1368AAE1405823062A42D562EAEB63A2B62FA6D15030E5221D`
+- **签名密钥存放**：仓库外 `F:\软件开发\keys\stickynotespro-release.jks` 与 `F:\软件开发\keys\signing.properties`（已被 `.gitignore` 覆盖，未提交仓库）。
+- **蓝奏云镜像**：`https://wwaoy.lanzoup.com/i4Pss4khjywh`（提取码 `4fpg`），当前保留 `v1.7.0`，待上传 `v1.8.0` 后更新。
+- **提醒**：请务必妥善离线备份 `F:\软件开发\keys\stickynotespro-release.jks` 与密码，丢失后无法覆盖升级已安装的正式签名 APK。
