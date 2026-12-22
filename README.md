@@ -5,7 +5,8 @@
 ## 下载
 
 - **GitHub（最新版）**：[StickyNotesPro-win-x64.zip](https://github.com/wiking1233/StickyNotesPro/releases/latest/download/StickyNotesPro-win-x64.zip)
-- **国内镜像（蓝奏云，v1.7.0 镜像，待更新至 v1.8.0）**：[https://wwaoy.lanzoup.com/i4Pss4khjywh](https://wwaoy.lanzoup.com/i4Pss4khjywh)，提取码 `4fpg`。GitHub 下载不了时用这个，解压即用。
+- **国内镜像（蓝奏云，桌面 v1.8.0）**：[https://wwaoy.lanzoup.com/i7baj4khsn4h](https://wwaoy.lanzoup.com/i7baj4khsn4h)，提取码 `2uw7`。GitHub 下载不了时用这个，解压即用。
+- **安卓版（v1.0.0）**：GitHub [StickyNotesPro-Android-v1.0.0.apk](https://github.com/wiking1233/StickyNotesPro/releases/latest/download/StickyNotesPro-Android-v1.0.0.apk)；国内镜像（蓝奏云）：[https://wwaoy.lanzoup.com/iWC2o4khstqf](https://wwaoy.lanzoup.com/iWC2o4khstqf)，提取码 `7va7`。
 
 ## 核心特性
 
