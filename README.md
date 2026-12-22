@@ -2,6 +2,11 @@
 
 一款轻量、高颜值的 Windows 原生桌面便签工具（基于 .NET 9 WPF，零外部依赖），旨在替代体验不佳的系统自带便签。
 
+## 下载
+
+- **GitHub（最新版）**：[StickyNotesPro-win-x64.zip](https://github.com/wiking1233/StickyNotesPro/releases/latest/download/StickyNotesPro-win-x64.zip)
+- **国内镜像（蓝奏云，v1.7.0）**：[https://wwaoy.lanzoup.com/i4Pss4khjywh](https://wwaoy.lanzoup.com/i4Pss4khjywh)，提取码 `4fpg`。GitHub 下载不了时用这个，文件与 GitHub 正式包一致，解压即用。
+
 ## 核心特性
 
 - **防误触标题栏 & 自动总结标题**：顶部标题栏默认纯拖动区，拖拽/双击折叠零误触；输入正文自动智能总结标题，点击 `✎` 可手动锁定自定义标题。
