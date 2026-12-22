@@ -9,8 +9,17 @@
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>StickyNotesPro</AssemblyName>
     <RootNamespace>StickyNotesPro</RootNamespace>
-    <Version>1.7.0</Version>
+    <Version>1.8.0</Version>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="android\**\*" />
+    <Compile Remove="tests\**\*" />
+    <None Remove="android\**\*" />
+    <None Remove="tests\**\*" />
+    <Page Remove="android\**\*" />
+    <Page Remove="tests\**\*" />
+  </ItemGroup>
 
 </Project>

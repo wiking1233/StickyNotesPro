@@ -3,14 +3,31 @@ bin/
 obj/
 
 # User private notes & settings (NEVER commit!)
-data/
+/data/
 *.bak
+*.bak.*
+*.prev
+*.tmp
+*.zip
 
 # IDE & user files
 .vs/
 *.user
 *.suo
 *.cache
+TestResults/
 
 # Local preview artifact
 Assets/app_preview.png
+
+# Android build outputs & secrets (NEVER commit!)
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+*.apk
+*.aab
+*.jks
+*.keystore
+signing.properties

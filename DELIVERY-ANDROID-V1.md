@@ -1,0 +1,166 @@
+# StickyNotes Pro 桌面优化与 Kotlin 原生安卓版 v1 交付说明
+
+- **仓库地址**：`https://github.com/wiking1233/StickyNotesPro`
+- **本地工作目录**：`F:\软件开发\StickyNotesPro`
+- **工作分支**：`feat/android-kotlin-v1`（基于 `main` 提交 `c6fa3b9` 新建，未直接修改 `main`，未 `push`、未发布 Release、未覆盖安装桌面版）
+- **桌面版版本**：`1.7.0` -> `1.8.0`（仅源码改动，未覆盖安装）
+- **安卓版包名 / 版本**：`com.wiking.stickynotespro` / `versionName = 1.0.0` / `versionCode = 1`
+- **数据安全声明**：未触碰真实安装目录和现有真实 `data/` 便签库；全部验证均在临时目录完成。
+
+---
+
+## 一、改动文件清单
+
+### 桌面版与仓库配置（修改）
+- `.gitignore`：新增忽略 `*.bak.*`、`*.prev`、`*.tmp`、`*.zip`、`TestResults/`、`android/.gradle/`、`android/build/`、`android/app/build/`、`android/local.properties`、`*.apk`、`*.aab`、`*.jks`、`*.keystore`、`signing.properties`。
+- `StickyNotesPro.csproj`：版本升至 `1.8.0`，排除 `android/**/*` 与 `tests/**/*`。
+- `Services/NoteStorageService.cs`：
+  - 支持可注入目录的构造函数，便于隔离测试；
+  - 默认数据目录迁移至 `%LocalAppData%\StickyNotesPro\data`（新空旧有复制迁移并保留旧备份；新有以新为准；失败不删旧数据）；
+  - 新增 `LoadNotesWithDiagnostics()`，区分合法空列表（`Empty`）与 `notes.json` 损坏（`Corrupted`），损坏时先备份，按「`notes.json.prev` / `notes.json.bak*` -> `markdown/*.md`」顺序尝试恢复，无法恢复则开启只读保护（`IsWriteBlocked = true`）拒绝覆盖；
+  - 新增增量 Markdown 同步（内容 SHA-256 指纹缓存），无变更 0 写入、修改 1 条只写 1 条、删除只删对应文件；
+  - 新增防抖保存 `ScheduleSave` 与强制落盘 `FlushPendingSave`；`notes.json` 与 `settings.json` 均为 `.tmp` + `Flush(true)` + `File.Move(overwrite: true)` 原子写入，并维护滚动备份 `notes.json.prev`；
+  - 新增完整 ZIP 备份导入/导出：`ExportBackupZip`、`InspectBackupZip`、`ImportBackupZip`（含 `manifest.json`、`notes.json`、可选 `settings.json`、`markdown/`、`images/`），导入前自动备份至 `data/backups/before_import_<timestamp>.zip`，校验路径安全（拒绝 `../` Zip Slip），预览数量与 ID 冲突数，支持 `KeepBoth` / `Overwrite` / `Skip` 策略；
+  - 修复 `double.NaN`（`NoteItem.Left` / `Top` 默认值）在 `System.Text.Json` 序列化抛异常的问题，启用 `JsonNumberHandling.AllowNamedFloatingPointLiterals`。
+- `App.xaml.cs`：接入诊断加载、迁移失败提示、损坏只读保护、编辑防抖保存 + 关键操作/退出同步 flush、ZIP 导出与导入预览交互。
+- `Windows/ManagerWindow.xaml` & `Windows/ManagerWindow.xaml.cs`：工具栏新增「导出 ZIP」「导入 ZIP」按钮，底部状态栏显示增量原子保存与数据目录提示。
+- `README.md`：更新数据目录、备份导入导出、桌面编译与测试命令、安卓版构建说明。
+
+### 桌面端自动化验证（新增）
+- `tests/StickyNotesPro.Tests/StickyNotesPro.Tests.csproj`
+- `tests/StickyNotesPro.Tests/Program.cs`
+
+### 安卓版 MVP（新增 `android/`）
+- Gradle 配置：`settings.gradle.kts`、`build.gradle.kts`、`gradle.properties`、`gradle/wrapper/gradle-wrapper.properties`、`app/build.gradle.kts`、`app/proguard-rules.pro`
+- Manifest 与资源：`app/src/main/AndroidManifest.xml`、`res/values/strings.xml`、`res/values/themes.xml`、`res/drawable/ic_launcher_foreground.xml`、`res/drawable/widget_bg.xml`、`res/layout/widget_sticky_note.xml`、`res/xml/sticky_note_widget_info.xml`
+- 源码：
+  - `model/NoteModels.kt`：桌面兼容 `NoteItem`、桌面专属字段透传（`extraDesktopFields`）、自动标题总结、待办统计与勾选回写、7 色日/夜间护眼色板。
+  - `data/NoteRepository.kt`：私有 JSON 原子写入、`notes.json.prev` 滚动备份、损坏保护、私有 `images/` 存储、桌面兼容 ZIP 导入导出与安全校验。
+  - `ui/MarkdownPreview.kt`：Markdown 预览（H1-H3、粗/斜体、删除线、行内代码、代码块、引用、链接、`==高亮==`、本地图片、可点击待办回写）。
+  - `widget/StickyNoteWidgetProvider.kt`：桌面小组件（置顶优先/最近更新，点击直达对应便签）。
+  - `MainActivity.kt`：单 Activity + Material 3 彩色便签卡片列表页、全彩编辑页与底部工具栏、分组/标签/颜色筛选、全文搜索、夜间模式、分享文本创建便签、ZIP 导入预览与冲突选择、防抖 + `onPause/onStop` 强制保存。
+- 单元测试：`app/src/test/java/com/wiking/stickynotespro/NoteModelsTest.kt`
+
+---
+
+## 二、桌面版优化完成情况与测试结果
+
+| 编号 | 项目 | 状态 | 说明 |
+|---|---|---|---|
+| 1 | 保存优化（增量/防抖/原子写入） | 已完成 | `notes.json` 与 `settings.json` 原子写入；Markdown 按 SHA-256 指纹增量写入与删除；高频编辑防抖，退出/删除/导入导出/分组标签变更同步 flush |
+| 2 | 数据安全（损坏备份/恢复/只读保护） | 已完成 | 合法空数组 `[]` 返回 `Empty`；损坏先备份再尝试从 `.prev`/`.bak*`/`markdown/` 恢复；失败则 `IsWriteBlocked = true` 报错并拒绝覆盖 |
+| 3 | 数据目录迁移 | 已完成 | 默认 `%LocalAppData%\StickyNotesPro\data`；新空旧有复制迁移并保留旧备份；新有以新为准；失败不删旧数据 |
+| 4 | 整包 ZIP 导入/导出 | 已完成 | 管理总览新增入口；含 `notes.json`、`settings.json`、`markdown/`、`images/`、`manifest.json`；预览数量/冲突数、防 Zip Slip、导入前自动备份 |
+| 5 | 自动化测试 | 已完成 | `10 passed, 0 failed`（含抓出并修复 `double.NaN` 序列化缺陷） |
+| 6 | README & 版本号 | 已完成 | 版本升至 `1.8.0`，未发布 |
+
+### 桌面端验证命令与结果
+```powershell
+dotnet build StickyNotesPro.csproj -c Release
+# 已成功生成。0 个警告 0 个错误
+
+dotnet run --project tests\StickyNotesPro.Tests\StickyNotesPro.Tests.csproj -c Release
+# [PASS] 标题总结：去Markdown符号与截断
+# [PASS] 待办进度统计
+# [PASS] 保存/加载与合法空列表区分
+# [PASS] 增量Markdown：只写变化项、只删移除项
+# [PASS] 损坏JSON：备份并从notes.json.prev恢复
+# [PASS] 损坏JSON：从Markdown目录恢复
+# [PASS] 损坏JSON：无法恢复时开启只读保护拒绝覆盖
+# [PASS] 数据目录迁移：新空旧有复制保留旧备份，新有以新为准
+# [PASS] ZIP整包往返：导出、校验、冲突策略与自动备份
+# [PASS] ZIP安全校验：拒绝路径穿越
+# Summary: 10 passed, 0 failed.
+```
+
+---
+
+## 三、安卓版设计说明、完成度与构建结果
+
+### 技术选型说明
+- **minSdk = 26（Android 8.0）**：覆盖主流安卓设备，原生支持 `java.time`、自适应图标与现代 Widget API。
+- **compileSdk / targetSdk = 34**：匹配本机已安装的 `platforms/android-34` 与 `build-tools/34.0.0`，未额外下载大型 SDK。
+- **本地存储 = JSON + 原子文件 + 私有 `images/`（未选用 Room）**：与桌面 `notes.json` 天然同构，导出/导入零 schema 损失；桌面专属字段（`IsTopmost`、`IsOpen`、`IsPreviewMode`、`IsRolledUp`、`Opacity`、`Left`、`Top`、`Width`、`Height`）通过 `extraDesktopFields` 原样保留并在导出 ZIP 时写回；避免 KSP/kapt 编译复杂度。
+- **中文路径兼容**：仓库位于 `F:\软件开发\StickyNotesPro`，已在 `android/gradle.properties` 设置 `android.overridePathCheck=true`。
+
+### MVP 完成清单
+- [x] 列表页（置顶优先、更新时间排序、彩色便签卡片、待办进度胶囊、快捷置顶与删除确认）
+- [x] 编辑页（自定义标题/自动总结、桌面 7 色主题、日/夜间护眼变体、防抖 + `onPause/onStop` 强制保存）
+- [x] 底部工具栏（待办、高亮、相册插图、颜色盘、分组/标签编辑、预览切换）
+- [x] 分组/标签/颜色筛选与全文搜索
+- [x] Markdown 预览（H1-H3、粗斜体、删除线、行内/块代码、引用、链接、`==高亮==`、本地图片、可点击待办并回写原文）
+- [x] 系统分享文本（`ACTION_SEND text/plain`）直接新建便签
+- [x] 桌面兼容 ZIP 导出/导入（含预览、冲突策略、导入前自动备份）
+- [x] 基础版桌面小组件（置顶优先/最近更新，点击直达对应便签）
+
+### 未完成 / 限制说明
+- **桌面小组件限制**：目前为基础版单一尺寸模板（默认展示 1 条置顶优先/最近更新的便签），暂不支持在桌面上直接勾选待办、切换多张便签或按小组件实例独立绑定不同便签。
+- **GIF 动图播放**：当前图片预览使用 `BitmapFactory` 解码静态首帧，暂未引入 Coil/ImageDecoder 动图播放库。
+- **管理分组/标签独立页**：安卓端支持在编辑页新建/设置分组与标签、列表页按分组/标签筛选，尚未移植桌面端的全局重命名/删除分组标签管理窗。
+- **真机 / 模拟器验证**：本机 `adb devices` 当前无已连接设备或运行中的模拟器，**未做真机/模拟器安装冒烟测试**。
+
+### APK 构建命令与产物
+- **构建命令**（使用本机已缓存 Gradle 8.9）：
+  ```powershell
+  cd F:\软件开发\StickyNotesPro\android
+  & "$env:USERPROFILE\.gradle\wrapper\dists\gradle-8.9-bin\90cnw93cvbtalezasaz0blq0a\gradle-8.9\bin\gradle.bat" assembleDebug --no-daemon
+  ```
+- **构建结果**：`BUILD SUCCESSFUL in 32s`（0 错误、0 警告）
+- **APK 绝对路径**：`F:\软件开发\StickyNotesPro\android\app\build\outputs\apk\debug\app-debug.apk`
+- **APK 大小**：`16,724,517` 字节（约 `15.95 MB`）
+- **versionName / versionCode**：`1.0.0` / `1`
+
+### 已知问题与单测验证记录
+1. **安卓单元测试已全部通过（4 passed, 0 failed, 0 skipped）**：
+   - 将 `GRADLE_USER_HOME` 指向纯英文路径 `F:\gradle-home`，并通过临时纯英文 NTFS 联接 `F:\snp-android-link -> F:\软件开发\StickyNotesPro\android` 运行 `testDebugUnitTest --no-daemon --offline --rerun-tasks`（执行后已删除联接）。
+   - 结果：`BUILD SUCCESSFUL in 45s`（`TEST-com.wiking.stickynotespro.NoteModelsTest.xml`）：
+     - `summarizeTitle_stripsMarkdownAndTruncates`：PASS
+     - `todoProgressAndToggle_roundTrip`：PASS
+     - `desktopJson_preservesDesktopOnlyFieldsAndHandlesNaN`：PASS
+     - `zipExportImport_roundTripWithKeepBoth`：PASS
+   - 直接在含中文路径（`C:\Users\老者\.gradle` 或 `F:\软件开发\...`）下运行 `testDebugUnitTest` 会触发 `ClassNotFoundException`（`GradleWorkerMain` / `NoteModelsTest`）。
+2. **Gradle Wrapper 脚本**：本机未自带 `gradlew` / `gradlew.bat` 模板，当前提供 `gradle/wrapper/gradle-wrapper.properties`，如在 Android Studio 打开会自动补齐/识别。
+3. **Android SDK 目录提示**：构建日志出现 `platform-tools-2` 警告与 `overridePathCheck` 实验性提示，不影响 debug APK 生成与安装。
+4. **合并 `main` 提醒**：GitHub `main` 已有蓝奏云镜像提交 `c56e393`（`README` 下载区 + `docs` 国内下载按钮），本分支基于更早的 `c6fa3b9`。本次不合并，后续合并时务必保留 `main` 的蓝奏云下载区，不要覆盖。
+
+---
+
+## 四、安装到一加 Ace 6T & 从桌面导入数据
+
+### 1. 安装 Debug APK 到一加 Ace 6T
+- **方式 A（文件传输，最简单）**：将 `F:\软件开发\StickyNotesPro\android\app\build\outputs\apk\debug\app-debug.apk` 通过微信文件传输助手/数据线拷贝到手机 -> 在手机文件管理点击安装 -> 如提示「未知来源应用」或 ColorOS 安全提示，允许本次安装即可。
+- **方式 B（ADB 有线安装）**：手机开启「开发者选项 -> USB 调试」，连接电脑后执行：
+  ```powershell
+  & "C:\Users\老者\AppData\Local\Android\Sdk\platform-tools\adb.exe" devices
+  & "C:\Users\老者\AppData\Local\Android\Sdk\platform-tools\adb.exe" install -r "F:\软件开发\StickyNotesPro\android\app\build\outputs\apk\debug\app-debug.apk"
+  ```
+
+### 2. 从桌面导出 ZIP 并导入安卓端
+1. 在桌面版（1.8.0）打开「便签管理总览」，点击顶部「**导出 ZIP**」，保存 `StickyNotesPro_backup_*.zip`。
+2. 将该 ZIP 文件发送到手机（微信/QQ/云盘/数据线均可）。
+3. 打开手机上的 **StickyNotes Pro**，点击右上角「**导入 ZIP**」图标（向上箭头盒子），选择该 ZIP 文件。
+4. 弹窗核对版本、便签数、图片数与 ID 冲突数后，选择「**保留两份**」或「**覆盖冲突**」完成导入（导入前会自动备份当前手机便签库到私有 `backups/` 目录）。
+
+---
+
+## 五、Release 签名方案与待用户确认事项
+
+### Release 签名方案（密码绝不写进代码或仓库）
+1. 在仓库外（如 `C:\Users\老者\.android-keys\`）生成私钥：
+   ```powershell
+   keytool -genkeypair -v -keystore stickynotespro-release.jks -alias stickynotespro -keyalg RSA -keysize 2048 -validity 10000
+   ```
+2. 在 `android/signing.properties`（已被 `.gitignore` 忽略）或环境变量中配置：
+   ```properties
+   STORE_FILE=C:/Users/老者/.android-keys/stickynotespro-release.jks
+   STORE_PASSWORD=<自行填写>
+   KEY_ALIAS=stickynotespro
+   KEY_PASSWORD=<自行填写>
+   ```
+3. 后续在 `android/app/build.gradle.kts` 中仅读取环境变量/外部 `signing.properties` 来组装 release 包。
+
+### 需要用户确认的事项
+1. 是否需要我继续在纯英文 `GRADLE_USER_HOME` 下跑通安卓 `testDebugUnitTest` JUnit 用例（或将项目软链/复制验证）。
+2. 是否需要配置正式 **Release 签名**（请自行生成 keystore 并决定保存位置与密码，不要发到对话里）。
+3. 是否将本地桌面版 **1.8.0 编译产物覆盖安装** 到你当前使用的目录（请先自行备份真实 `data/`）。
+4. 审阅完毕后，是否将 `feat/android-kotlin-v1` 分支 **push 到 GitHub**、合并 `main` 并准备发布 Release。
