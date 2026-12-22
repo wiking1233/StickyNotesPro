@@ -1,9 +1,7 @@
 package com.wiking.stickynotespro.ui
 
 import android.content.Intent
-import android.graphics.BitmapFactory
 import android.net.Uri
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,9 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -119,7 +114,7 @@ fun MarkdownPreview(
             if (imageMatch != null) {
                 val path = imageMatch.groupValues[2].trim()
                 val file = remember(path) { resolveImageFile(path) }
-                InlineImageBlock(file = file, alt = imageMatch.groupValues[1], theme = theme)
+                NoteImageView(file = file, alt = imageMatch.groupValues[1], theme = theme)
                 i++
                 continue
             }
@@ -270,42 +265,6 @@ private fun CodeBlockCard(code: String, theme: NoteThemePalette) {
             fontSize = 13.sp,
             lineHeight = 19.sp
         )
-    }
-}
-
-@Composable
-private fun InlineImageBlock(file: File, alt: String, theme: NoteThemePalette) {
-    val bitmap = remember(file.absolutePath, file.lastModified()) {
-        if (file.exists() && file.isFile) {
-            runCatching { BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() }.getOrNull()
-        } else null
-    }
-    if (bitmap != null) {
-        Image(
-            bitmap = bitmap,
-            contentDescription = alt.ifBlank { "便签图片" },
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 260.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .border(1.dp, theme.border, RoundedCornerShape(12.dp)),
-            contentScale = ContentScale.Crop
-        )
-    } else {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(theme.surface)
-                .border(1.dp, theme.border, RoundedCornerShape(10.dp))
-                .padding(12.dp)
-        ) {
-            Text(
-                text = "图片未找到：${file.name}",
-                color = theme.mutedForeground,
-                fontSize = 12.sp
-            )
-        }
     }
 }
 

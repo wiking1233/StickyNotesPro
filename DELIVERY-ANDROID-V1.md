@@ -100,28 +100,35 @@ dotnet run --project tests\StickyNotesPro.Tests\StickyNotesPro.Tests.csproj -c R
 - **真机 / 模拟器验证**：本机 `adb devices` 当前无已连接设备或运行中的模拟器，**未做真机/模拟器安装冒烟测试**。
 
 ### APK 构建命令与产物
-- **构建命令**（使用本机已缓存 Gradle 8.9）：
+- **构建命令**（`GRADLE_USER_HOME=F:\gradle-home`，经临时纯英文 NTFS 联接执行）：
   ```powershell
-  cd F:\软件开发\StickyNotesPro\android
-  & "$env:USERPROFILE\.gradle\wrapper\dists\gradle-8.9-bin\90cnw93cvbtalezasaz0blq0a\gradle-8.9\bin\gradle.bat" assembleDebug --no-daemon
+  gradle testDebugUnitTest assembleDebug --no-daemon --offline --rerun-tasks
   ```
-- **构建结果**：`BUILD SUCCESSFUL in 32s`（0 错误、0 警告）
+- **构建结果**：`BUILD SUCCESSFUL in 1m 24s`（仅 1 条 Android 平台旧版 `Movie` deprecated 提示，用于 API 26-27 兼容兜底）
 - **APK 绝对路径**：`F:\软件开发\StickyNotesPro\android\app\build\outputs\apk\debug\app-debug.apk`
-- **APK 大小**：`16,724,517` 字节（约 `15.95 MB`）
+- **APK 大小**：`16,740,901` 字节（约 `15.97 MB`）
+- **SHA-256**：`A172C60FCEE4AD08DA2C33E96ADF4821B471DD7489607DD9A5A608B949F09CEF`
 - **versionName / versionCode**：`1.0.0` / `1`
 
-### 已知问题与单测验证记录
-1. **安卓单元测试已全部通过（4 passed, 0 failed, 0 skipped）**：
-   - 将 `GRADLE_USER_HOME` 指向纯英文路径 `F:\gradle-home`，并通过临时纯英文 NTFS 联接 `F:\snp-android-link -> F:\软件开发\StickyNotesPro\android` 运行 `testDebugUnitTest --no-daemon --offline --rerun-tasks`（执行后已删除联接）。
-   - 结果：`BUILD SUCCESSFUL in 45s`（`TEST-com.wiking.stickynotespro.NoteModelsTest.xml`）：
+### 已知问题与修复记录
+1. **已修复：编辑模式内联图片与 GIF 动图播放（第二个 commit）**：
+   - 新增共享动图组件 `ui/NoteImageView.kt`：API 28+（一加 Ace 6T 等现代机型）走原生硬件加速 `ImageDecoder.decodeDrawable` + `AnimatedImageDrawable`（无限循环 `start()`）；API 26-27 使用 `android.graphics.Movie` 兜底；静态 JPG/PNG 走 `BitmapFactory`。预览模式与编辑模式共用同一组件。
+   - 编辑模式默认切换为「图文混排内联编辑」：文本段用 `BasicTextField` 实时编辑，图片行（`![图片](images/...)`）直接内联渲染为图片/动图卡片，卡片底部保留相对路径、`编辑路径` 与 `移除` 入口；工具栏新增「图文 / 源码」按钮可随时切回原始 Markdown 源码编辑。数据格式完全不变，仍存 `![图片](images/...)` 以兼容桌面。
+   - 加固 `NoteRepository.resolveImageFile()`：正确归一化 `./`、反斜杠 `\`、尖括号 `<>` 并拦截 `../` 路径穿越。
+   - **GIF 动画真机复测方式**：在一加 Ace 6T 安装新 APK 后，(1) 打开包含 `images/*.gif` 的便签，确认**编辑模式**直接显示动态 GIF 而非 Markdown 原文；(2) 切换到**预览模式**，确认同一 GIF 与其他动态 WebP 持续循环播放动画；(3) 点工具栏「源码」确认原文仍为 `![图片](images/...)`，再切回「图文」恢复内联渲染；(4) 导入桌面 ZIP 备份包，确认其中 JPG/PNG/GIF 均正常解析显示。
+2. **安卓单元测试已全部通过（6 passed, 0 failed, 0 skipped）**：
+   - 将 `GRADLE_USER_HOME` 指向纯英文路径 `F:\gradle-home`，并通过临时纯英文 NTFS 联接 `F:\snp-android-link -> F:\软件开发\StickyNotesPro\android` 运行 `testDebugUnitTest`（执行后已删除联接）。
+   - `TEST-com.wiking.stickynotespro.NoteModelsTest.xml`：
      - `summarizeTitle_stripsMarkdownAndTruncates`：PASS
      - `todoProgressAndToggle_roundTrip`：PASS
      - `desktopJson_preservesDesktopOnlyFieldsAndHandlesNaN`：PASS
      - `zipExportImport_roundTripWithKeepBoth`：PASS
+     - `imageMarkdownSplitAndJoin_preservesExactFormat`：PASS
+     - `resolveImageFile_handlesRelativeSeparatorsAndTraversal`：PASS
    - 直接在含中文路径（`C:\Users\老者\.gradle` 或 `F:\软件开发\...`）下运行 `testDebugUnitTest` 会触发 `ClassNotFoundException`（`GradleWorkerMain` / `NoteModelsTest`）。
-2. **Gradle Wrapper 脚本**：本机未自带 `gradlew` / `gradlew.bat` 模板，当前提供 `gradle/wrapper/gradle-wrapper.properties`，如在 Android Studio 打开会自动补齐/识别。
-3. **Android SDK 目录提示**：构建日志出现 `platform-tools-2` 警告与 `overridePathCheck` 实验性提示，不影响 debug APK 生成与安装。
-4. **合并 `main` 提醒**：GitHub `main` 已有蓝奏云镜像提交 `c56e393`（`README` 下载区 + `docs` 国内下载按钮），本分支基于更早的 `c6fa3b9`。本次不合并，后续合并时务必保留 `main` 的蓝奏云下载区，不要覆盖。
+3. **Gradle Wrapper 脚本**：本机未自带 `gradlew` / `gradlew.bat` 模板，当前提供 `gradle/wrapper/gradle-wrapper.properties`，如在 Android Studio 打开会自动补齐/识别。
+4. **Android SDK 目录提示**：构建日志出现 `platform-tools-2` 警告与 `overridePathCheck` 实验性提示，不影响 debug APK 生成与安装。
+5. **合并 `main` 提醒**：GitHub `main` 已有蓝奏云镜像提交 `c56e393`（`README` 下载区 + `docs` 国内下载按钮），本分支基于更早的 `c6fa3b9`。本次不合并，后续合并时务必保留 `main` 的蓝奏云下载区，不要覆盖。
 
 ---
 

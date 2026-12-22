@@ -4,6 +4,9 @@ import com.wiking.stickynotespro.data.NoteRepository
 import com.wiking.stickynotespro.model.AppPrefs
 import com.wiking.stickynotespro.model.ConflictStrategy
 import com.wiking.stickynotespro.model.NoteItem
+import com.wiking.stickynotespro.ui.EditorSegment
+import com.wiking.stickynotespro.ui.joinEditorSegments
+import com.wiking.stickynotespro.ui.splitContentIntoEditorSegments
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -109,6 +112,37 @@ class NoteModelsTest {
         } finally {
             srcDir.deleteRecursively()
             dstDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun imageMarkdownSplitAndJoin_preservesExactFormat() {
+        val raw = "第一行\n![图片](images/img_20261222_163331_2a78f7.gif)\n中间文字\n![图2](images/photo.png)"
+        val segments = splitContentIntoEditorSegments(raw)
+        assertEquals(4, segments.size)
+        assertTrue(segments[0] is EditorSegment.TextBlock)
+        assertTrue(segments[1] is EditorSegment.ImageBlock)
+        assertEquals("images/img_20261222_163331_2a78f7.gif", (segments[1] as EditorSegment.ImageBlock).path)
+        assertEquals("images/photo.png", (segments[3] as EditorSegment.ImageBlock).path)
+        assertEquals(raw, joinEditorSegments(segments))
+    }
+
+    @Test
+    fun resolveImageFile_handlesRelativeSeparatorsAndTraversal() {
+        val dir = Files.createTempDirectory("snp_img_path").toFile()
+        try {
+            val repo = NoteRepository(dir)
+            val f1 = repo.resolveImageFile("images/a.gif")
+            val f2 = repo.resolveImageFile("./images\\a.gif")
+            val f3 = repo.resolveImageFile("<images/a.gif>")
+            assertEquals(f1.canonicalPath, f2.canonicalPath)
+            assertEquals(f1.canonicalPath, f3.canonicalPath)
+            assertTrue(f1.canonicalPath.startsWith(repo.imagesDir.canonicalPath))
+
+            val safe = repo.resolveImageFile("../../evil.png")
+            assertTrue(safe.canonicalPath.startsWith(repo.imagesDir.canonicalPath))
+        } finally {
+            dir.deleteRecursively()
         }
     }
 }

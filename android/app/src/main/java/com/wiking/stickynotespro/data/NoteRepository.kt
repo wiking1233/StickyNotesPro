@@ -174,7 +174,12 @@ class NoteRepository(private val dataDir: File) {
     }
 
     fun resolveImageFile(relativePath: String): File {
-        val clean = relativePath.trim().trim('<', '>').replace('\\', '/').trimStart('.', '/')
+        var clean = relativePath.trim().trim('<', '>').replace('\\', '/')
+        while (clean.startsWith("./")) clean = clean.removePrefix("./")
+        clean = clean.trimStart('/')
+        if (clean.contains("../")) {
+            return File(imagesDir, File(clean).name)
+        }
         return File(dataDir, clean)
     }
 

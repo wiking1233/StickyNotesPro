@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -95,7 +96,11 @@ import com.wiking.stickynotespro.model.BackupPreview
 import com.wiking.stickynotespro.model.ConflictStrategy
 import com.wiking.stickynotespro.model.NoteItem
 import com.wiking.stickynotespro.model.NoteThemes
+import com.wiking.stickynotespro.ui.EditorSegment
 import com.wiking.stickynotespro.ui.MarkdownPreview
+import com.wiking.stickynotespro.ui.NoteImageView
+import com.wiking.stickynotespro.ui.joinEditorSegments
+import com.wiking.stickynotespro.ui.splitContentIntoEditorSegments
 import com.wiking.stickynotespro.widget.StickyNoteWidgetProvider
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -911,6 +916,7 @@ private fun NoteEditorScreen(
     val context = LocalContext.current
     var draft by remember(note.id) { mutableStateOf(note) }
     var isPreview by remember(note.id) { mutableStateOf(startInPreview) }
+    var showRawMarkdown by remember(note.id) { mutableStateOf(false) }
     var showColorDialog by remember { mutableStateOf(false) }
     var showOrgDialog by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -1032,11 +1038,11 @@ private fun NoteEditorScreen(
                         commit(draft.copy(content = NoteItem.toggleTodoAtLine(draft.content, lineIdx)))
                     }
                 )
-            } else {
+            } else if (showRawMarkdown) {
                 Box(modifier = Modifier.fillMaxWidth().height(460.dp)) {
                     if (draft.content.isEmpty()) {
                         Text(
-                            text = "开始记录…支持 Markdown、- [ ] 待办、==高亮== 与插图",
+                            text = "源码模式：可直接编辑包含 ![图片](images/...) 的 Markdown 原文",
                             color = theme.mutedForeground.copy(alpha = 0.65f),
                             fontSize = 15.sp
                         )
@@ -1046,12 +1052,105 @@ private fun NoteEditorScreen(
                         onValueChange = { value -> commit(draft.copy(content = value)) },
                         textStyle = TextStyle(
                             color = theme.foreground,
-                            fontSize = 15.sp,
-                            lineHeight = 23.sp
+                            fontSize = 14.5.sp,
+                            lineHeight = 22.sp
                         ),
                         cursorBrush = SolidColor(theme.accent),
                         modifier = Modifier.fillMaxSize()
                     )
+                }
+            } else {
+                val segments = remember(draft.content) { splitContentIntoEditorSegments(draft.content) }
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    segments.forEachIndexed { idx, segment ->
+                        when (segment) {
+                            is EditorSegment.TextBlock -> {
+                                Box(modifier = Modifier.fillMaxWidth().heightIn(min = if (segments.size == 1) 260.dp else 44.dp)) {
+                                    if (segment.text.isEmpty() && idx == 0) {
+                                        Text(
+                                            text = "开始记录…支持 Markdown、- [ ] 待办、==高亮== 与内联图片/GIF",
+                                            color = theme.mutedForeground.copy(alpha = 0.65f),
+                                            fontSize = 15.sp
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = segment.text,
+                                        onValueChange = { newText ->
+                                            val updated = segments.toMutableList()
+                                            updated[idx] = EditorSegment.TextBlock(newText)
+                                            commit(draft.copy(content = joinEditorSegments(updated)))
+                                        },
+                                        textStyle = TextStyle(
+                                            color = theme.foreground,
+                                            fontSize = 15.sp,
+                                            lineHeight = 23.sp
+                                        ),
+                                        cursorBrush = SolidColor(theme.accent),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                            is EditorSegment.ImageBlock -> {
+                                val file = remember(segment.path) { resolveImageFile(segment.path) }
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(theme.surface)
+                                        .border(1.dp, theme.border, RoundedCornerShape(14.dp))
+                                        .padding(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    NoteImageView(
+                                        file = file,
+                                        alt = segment.alt,
+                                        theme = theme
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = segment.path,
+                                            color = theme.mutedForeground,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable { showRawMarkdown = true }
+                                        )
+                                        Text(
+                                            text = "编辑路径",
+                                            color = theme.accent,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            modifier = Modifier
+                                                .clickable { showRawMarkdown = true }
+                                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                        Text(
+                                            text = "移除",
+                                            color = Color(0xFFDC2626),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            modifier = Modifier
+                                                .clickable {
+                                                    val updated = segments.toMutableList()
+                                                    updated.removeAt(idx)
+                                                    commit(draft.copy(content = joinEditorSegments(updated)))
+                                                }
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(140.dp))
                 }
             }
         }
@@ -1087,6 +1186,11 @@ private fun NoteEditorScreen(
             }
             ToolbarChip(if (isPreview) Icons.Filled.Edit else Icons.Filled.Visibility, if (isPreview) "编辑" else "预览", theme) {
                 isPreview = !isPreview
+            }
+            if (!isPreview) {
+                ToolbarChip(Icons.Filled.Edit, if (showRawMarkdown) "图文" else "源码", theme) {
+                    showRawMarkdown = !showRawMarkdown
+                }
             }
         }
     }
