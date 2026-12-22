@@ -77,14 +77,18 @@
         <!-- Top Toolbar -->
         <Border x:Name="TopBarBorder" Grid.Row="0" Background="White" BorderBrush="#FFE5E9F0" BorderThickness="0,0,0,1" Padding="18,12">
             <StackPanel>
-                <!-- Row 1: Brand + Action Buttons -->
+                <!-- Row 1: Brand + Responsive Wrapping Action Buttons -->
                 <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
 
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <StackPanel x:Name="BrandPanel" Grid.Row="0" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0" MinWidth="175">
                         <TextBlock Text="📝" FontSize="20" Margin="0,0,8,0" VerticalAlignment="Center"/>
                         <StackPanel>
                             <TextBlock x:Name="AppTitleText" Text="StickyNotes Pro" FontSize="16" FontWeight="Bold" Foreground="#FF1E293B"/>
@@ -92,18 +96,19 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Style="{StaticResource PrimaryBtn}" Content="＋ 新建便签" Click="NewNoteBtn_Click" Margin="0,0,6,0" Padding="12,7"/>
-                        <Button x:Name="OpenDocBtn" Style="{StaticResource GhostBtn}" Content="📄 打开文档" ToolTip="打开 .md / .txt / .docx / .rtf / .json 等文档（也支持直接拖入窗口）" Click="OpenDocBtn_Click" Margin="0,0,6,0"/>
-                        <Button x:Name="DarkModeBtn" Style="{StaticResource GhostBtn}" Content="🌙 夜间" ToolTip="切换全局日间/夜间护眼模式" Click="DarkModeBtn_Click" Margin="0,0,6,0"/>
-                        <Button x:Name="ShowAllBtn" Style="{StaticResource GhostBtn}" Content="全部显示" Click="ShowAllBtn_Click" Margin="0,0,6,0"/>
-                        <Button x:Name="HideAllBtn" Style="{StaticResource GhostBtn}" Content="全部隐藏" Click="HideAllBtn_Click" Margin="0,0,6,0"/>
-                        <Button x:Name="ExportAllBtn" Style="{StaticResource GhostBtn}" Content="导出 MD" Click="ExportAllBtn_Click" Margin="0,0,6,0"/>
-                        <Button x:Name="ExportZipBtn" Style="{StaticResource GhostBtn}" Content="导出 ZIP" ToolTip="导出完整备份包（含 notes.json、markdown、images、manifest）" Click="ExportZipBtn_Click" Margin="0,0,6,0"/>
-                        <Button x:Name="ImportZipBtn" Style="{StaticResource GhostBtn}" Content="导入 ZIP" ToolTip="从完整备份包导入并预览冲突（导入前自动备份）" Click="ImportZipBtn_Click" Margin="0,0,6,0"/>
-                        <Button x:Name="OpenFolderBtn" Style="{StaticResource GhostBtn}" Content="📂 数据" Click="OpenFolderBtn_Click" Margin="0,0,6,0"/>
-                        <Button x:Name="UpdateBtn" Style="{StaticResource GhostBtn}" Content="🔄 更新" ToolTip="从 GitHub 检查并同步最新版本" Click="UpdateBtn_Click"/>
-                    </StackPanel>
+                    <WrapPanel x:Name="TopActionPanel" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2"
+                               Orientation="Horizontal" VerticalAlignment="Center" Margin="0,8,0,0">
+                        <Button Style="{StaticResource PrimaryBtn}" Content="＋ 新建便签" Click="NewNoteBtn_Click" Margin="0,0,6,4" Padding="12,6"/>
+                        <Button x:Name="OpenDocBtn" Style="{StaticResource GhostBtn}" Content="📄 打开文档" ToolTip="打开 .md / .txt / .docx / .rtf / .json 等文档（也支持直接拖入窗口）" Click="OpenDocBtn_Click" Margin="0,0,6,4"/>
+                        <Button x:Name="DarkModeBtn" Style="{StaticResource GhostBtn}" Content="🌙 夜间" ToolTip="切换全局日间/夜间护眼模式" Click="DarkModeBtn_Click" Margin="0,0,6,4"/>
+                        <Button x:Name="ShowAllBtn" Style="{StaticResource GhostBtn}" Content="全部显示" Click="ShowAllBtn_Click" Margin="0,0,6,4"/>
+                        <Button x:Name="HideAllBtn" Style="{StaticResource GhostBtn}" Content="全部隐藏" Click="HideAllBtn_Click" Margin="0,0,6,4"/>
+                        <Button x:Name="ExportAllBtn" Style="{StaticResource GhostBtn}" Content="导出 MD" Click="ExportAllBtn_Click" Margin="0,0,6,4"/>
+                        <Button x:Name="ExportZipBtn" Style="{StaticResource GhostBtn}" Content="导出 ZIP" ToolTip="导出完整备份包（含 notes.json、markdown、images、manifest）" Click="ExportZipBtn_Click" Margin="0,0,6,4"/>
+                        <Button x:Name="ImportZipBtn" Style="{StaticResource GhostBtn}" Content="导入 ZIP" ToolTip="从完整备份包导入并预览冲突（导入前自动备份）" Click="ImportZipBtn_Click" Margin="0,0,6,4"/>
+                        <Button x:Name="OpenFolderBtn" Style="{StaticResource GhostBtn}" Content="📂 数据" Click="OpenFolderBtn_Click" Margin="0,0,6,4"/>
+                        <Button x:Name="UpdateBtn" Style="{StaticResource GhostBtn}" Content="🔄 更新" ToolTip="从 GitHub 检查并同步最新版本" Click="UpdateBtn_Click" Margin="0,0,0,4"/>
+                    </WrapPanel>
                 </Grid>
 
                 <!-- Row 2: Wide Search Bar + Color Filters -->

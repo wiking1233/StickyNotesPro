@@ -395,5 +395,48 @@ RunTest("更新脚本：备份旧程序且不碰用户数据目录", () =>
     AssertTrue(!script.Contains("LocalAppData") && !script.Contains("\\data"), "更新脚本不得触碰用户 data 目录");
 });
 
+RunTest("管理窗口布局：660/800/860/1100px 宽度标题不遮挡且零重叠", () =>
+{
+    Exception? staError = null;
+    var t = new System.Threading.Thread(() =>
+    {
+        try
+        {
+            var win = new StickyNotesPro.Windows.ManagerWindow();
+            foreach (var w in new[] { 660.0, 800.0, 860.0, 1100.0 })
+            {
+                var size = new System.Windows.Size(w, 620);
+                var content = (System.Windows.FrameworkElement)win.Content;
+                content.Measure(size);
+                content.Arrange(new System.Windows.Rect(size));
+                content.UpdateLayout();
+
+                var titleEl = (System.Windows.FrameworkElement)win.FindName("AppTitleText");
+                var actionsEl = (System.Windows.FrameworkElement)win.FindName("TopActionPanel");
+                AssertTrue(titleEl != null && actionsEl != null, "未找到 AppTitleText 或 TopActionPanel");
+
+                var titleOrigin = titleEl!.TranslatePoint(new System.Windows.Point(0, 0), content);
+                var actionsOrigin = actionsEl!.TranslatePoint(new System.Windows.Point(0, 0), content);
+                var titleRect = new System.Windows.Rect(titleOrigin, new System.Windows.Size(titleEl.ActualWidth, titleEl.ActualHeight));
+                var actionsRect = new System.Windows.Rect(actionsOrigin, new System.Windows.Size(actionsEl.ActualWidth, actionsEl.ActualHeight));
+
+                AssertTrue(titleRect.Width >= 100, $"宽度 {w}px 时标题被压缩 (ActualWidth={titleRect.Width:F1})");
+                AssertTrue(!titleRect.IntersectsWith(actionsRect), $"宽度 {w}px 时标题与按钮区重叠 ({titleRect} vs {actionsRect})");
+                Console.WriteLine($"  [LAYOUT] w={w}px: title={titleRect.Width:F1}x{titleRect.Height:F1} @ ({titleRect.Left:F1},{titleRect.Top:F1}), actions={actionsRect.Width:F1}x{actionsRect.Height:F1} @ ({actionsRect.Left:F1},{actionsRect.Top:F1})");
+            }
+            win.AllowClose = true;
+            win.Close();
+        }
+        catch (Exception ex)
+        {
+            staError = ex;
+        }
+    });
+    t.SetApartmentState(System.Threading.ApartmentState.STA);
+    t.Start();
+    t.Join();
+    if (staError != null) throw staError;
+});
+
 Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");
 return failed == 0 ? 0 : 1;
