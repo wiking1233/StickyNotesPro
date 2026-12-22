@@ -328,5 +328,72 @@ RunTest("ZIP安全校验：拒绝路径穿越", () =>
     finally { CleanupDir(dir); }
 });
 
+RunTest("更新：语义化版本比较与跳过/节流逻辑", () =>
+{
+    AssertTrue(UpdateService.CompareVersions(UpdateService.ParseVersion("v1.9.0"), UpdateService.ParseVersion("1.8.0")) > 0, "1.9.0 > 1.8.0");
+    AssertTrue(UpdateService.CompareVersions(UpdateService.ParseVersion("v1.8.0"), UpdateService.ParseVersion("1.8.0")) == 0, "1.8.0 == 1.8.0");
+    AssertTrue(UpdateService.CompareVersions(UpdateService.ParseVersion("v1.7.9"), UpdateService.ParseVersion("1.8.0")) < 0, "1.7.9 < 1.8.0");
+
+    var now = new DateTime(2026, 12, 22, 12, 0, 0, DateTimeKind.Utc);
+    AssertTrue(!UpdateService.ShouldAutoCheck(false, null, now), "关闭自动检查时不应触发");
+    AssertTrue(UpdateService.ShouldAutoCheck(true, null, now), "首次启动应自动检查");
+    AssertTrue(!UpdateService.ShouldAutoCheck(true, now.AddHours(-12), now), "24小时内不应重复自动检查");
+    AssertTrue(UpdateService.ShouldAutoCheck(true, now.AddHours(-25), now), "超过24小时应再次检查");
+
+    var release = new ReleaseInfo("v1.9.0", UpdateService.ParseVersion("v1.9.0"), "更新说明", "https://example.com", "https://example.com/a.zip");
+    AssertTrue(UpdateService.ShouldNotifyRelease(new Version(1, 8, 0), release, ""), "新版应提示");
+    AssertTrue(!UpdateService.ShouldNotifyRelease(new Version(1, 8, 0), release, "v1.9.0"), "已跳过版本不应再提示");
+    AssertTrue(!UpdateService.ShouldNotifyRelease(new Version(1, 9, 0), release, ""), "同版本不应提示");
+});
+
+RunTest("更新：GitHub Release JSON 解析、资产匹配与SHA-256校验", () =>
+{
+    var sampleJson = """
+    {
+      "tag_name": "v1.9.0",
+      "html_url": "https://github.com/wiking1233/StickyNotesPro/releases/tag/v1.9.0",
+      "body": "Desktop 1.9.0\nAndroid: 1.1.0",
+      "assets": [
+        {
+          "name": "StickyNotesPro-Android-v1.1.0.apk",
+          "browser_download_url": "https://example.com/app.apk",
+          "size": 1000,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "name": "StickyNotesPro-win-x64.zip",
+          "browser_download_url": "https://example.com/win.zip",
+          "size": 240000,
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ]
+    }
+    """;
+
+    var parsed = UpdateService.ParseLatestReleaseJson(sampleJson);
+    AssertEqual("v1.9.0", parsed.TagName, "TagName");
+    AssertEqual("https://example.com/win.zip", parsed.ZipDownloadUrl, "应优先匹配桌面 zip 资产");
+    AssertEqual("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", parsed.ExpectedSha256, "应解析 sha256 digest");
+
+    var dir = MakeTempDir("update_sha");
+    try
+    {
+        var f = Path.Combine(dir, "sample.bin");
+        File.WriteAllText(f, "hello-update", Encoding.UTF8);
+        var actual = UpdateService.ComputeFileSha256Async(f).GetAwaiter().GetResult();
+        AssertTrue(UpdateService.VerifyFileSha256Async(f, "sha256:" + actual).GetAwaiter().GetResult(), "正确 digest 应校验通过");
+        AssertTrue(!UpdateService.VerifyFileSha256Async(f, "sha256:" + new string('0', 64)).GetAwaiter().GetResult(), "错误 digest 应校验失败");
+    }
+    finally { CleanupDir(dir); }
+});
+
+RunTest("更新脚本：备份旧程序且不碰用户数据目录", () =>
+{
+    var script = UpdateService.BuildApplyUpdateScript(1234, @"C:\Apps\SNP", @"C:\Temp\ext", @"C:\Temp\bak", @"C:\Temp\u.zip");
+    AssertTrue(script.Contains(":rollback"), "应包含失败回滚分支");
+    AssertTrue(script.Contains("copy /Y \"C:\\Apps\\SNP\\StickyNotesPro.exe\" \"C:\\Temp\\bak\\\""), "应先备份旧程序文件");
+    AssertTrue(!script.Contains("LocalAppData") && !script.Contains("\\data"), "更新脚本不得触碰用户 data 目录");
+});
+
 Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");
 return failed == 0 ? 0 : 1;

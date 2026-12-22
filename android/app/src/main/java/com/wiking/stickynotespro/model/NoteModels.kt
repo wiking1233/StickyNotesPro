@@ -257,5 +257,8 @@ data class ImportSummary(
 
 data class AppPrefs(
     val isDarkMode: Boolean = false,
-    val customGroups: List<String> = emptyList()
+    val customGroups: List<String> = emptyList(),
+    val autoCheckUpdates: Boolean = true,
+    val lastUpdateCheckEpochMs: Long = 0L,
+    val skippedUpdateVersion: String = ""
 )

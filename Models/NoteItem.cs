@@ -13,6 +13,9 @@ public class AppSettings
 {
     public bool IsDarkMode { get; set; } = false;
     public List<string> CustomGroups { get; set; } = new();
+    public bool AutoCheckUpdates { get; set; } = true;
+    public DateTime? LastUpdateCheckUtc { get; set; } = null;
+    public string SkippedUpdateVersion { get; set; } = "";
 }
 
 public class NoteItem

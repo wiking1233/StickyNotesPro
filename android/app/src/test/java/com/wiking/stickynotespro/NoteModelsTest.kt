@@ -7,6 +7,7 @@ import com.wiking.stickynotespro.model.NoteItem
 import com.wiking.stickynotespro.ui.EditorSegment
 import com.wiking.stickynotespro.ui.joinEditorSegments
 import com.wiking.stickynotespro.ui.splitContentIntoEditorSegments
+import com.wiking.stickynotespro.update.UpdateManager
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -141,6 +142,78 @@ class NoteModelsTest {
 
             val safe = repo.resolveImageFile("../../evil.png")
             assertTrue(safe.canonicalPath.startsWith(repo.imagesDir.canonicalPath))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun updateManager_versionCompareThrottleAndSkip() {
+        assertTrue(UpdateManager.compareSemVer("1.1.0", "1.0.0") > 0)
+        assertEquals(0, UpdateManager.compareSemVer("v1.1.0", "1.1.0"))
+        assertTrue(UpdateManager.compareSemVer("1.0.9", "1.1.0") < 0)
+
+        val now = 1_800_000_000_000L
+        assertFalse(UpdateManager.shouldAutoCheck(false, 0L, now))
+        assertTrue(UpdateManager.shouldAutoCheck(true, 0L, now))
+        assertFalse(UpdateManager.shouldAutoCheck(true, now - 60_000L, now))
+        assertTrue(UpdateManager.shouldAutoCheck(true, now - 25L * 3600_000L, now))
+
+        val sampleJson = """
+            {
+              "tag_name": "v1.9.0",
+              "html_url": "https://github.com/wiking1233/StickyNotesPro/releases/tag/v1.9.0",
+              "body": "桌面 1.9.0\nAndroid: 1.1.0\n新增自动更新",
+              "assets": [
+                {
+                  "name": "StickyNotesPro-win-x64.zip",
+                  "browser_download_url": "https://example.com/win.zip",
+                  "size": 240000,
+                  "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                },
+                {
+                  "name": "StickyNotesPro-Android-v1.1.0.apk",
+                  "browser_download_url": "https://example.com/app.apk",
+                  "size": 10953108,
+                  "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                }
+              ]
+            }
+        """.trimIndent()
+        val info = UpdateManager.parseLatestReleaseJson(sampleJson)
+        assertEquals("1.1.0", info.androidVersionString)
+        assertEquals("https://example.com/app.apk", info.apkDownloadUrl)
+        assertEquals("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", info.expectedSha256)
+        assertTrue(UpdateManager.shouldNotifyUpdate("1.0.0", info, ""))
+        assertFalse(UpdateManager.shouldNotifyUpdate("1.0.0", info, "1.1.0"))
+        assertFalse(UpdateManager.shouldNotifyUpdate("1.1.0", info, ""))
+    }
+
+    @Test
+    fun updateManager_verifySha256AndAssetVersionFallback() {
+        val dir = Files.createTempDirectory("snp_upd_sha").toFile()
+        try {
+            val file = dir.resolve("test.apk")
+            file.writeText("hello-apk")
+            val sha = UpdateManager.sha256OfFile(file)
+            assertTrue(UpdateManager.verifyFileSha256(file, "sha256:$sha"))
+            assertFalse(UpdateManager.verifyFileSha256(file, "sha256:${"0".repeat(64)}"))
+
+            val noBodyVersionJson = """
+                {
+                  "tag_name": "v2.0.0",
+                  "body": "普通更新说明",
+                  "assets": [
+                    {
+                      "name": "StickyNotesPro-Android-v1.2.3.apk",
+                      "browser_download_url": "https://example.com/v123.apk",
+                      "size": 1234
+                    }
+                  ]
+                }
+            """.trimIndent()
+            val parsed = UpdateManager.parseLatestReleaseJson(noBodyVersionJson)
+            assertEquals("1.2.3", parsed.androidVersionString)
         } finally {
             dir.deleteRecursively()
         }
