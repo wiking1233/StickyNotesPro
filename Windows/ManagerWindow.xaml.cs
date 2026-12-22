@@ -40,6 +40,8 @@ public partial class ManagerWindow : Window
     private Action _onHideAll = () => { };
     private Action _onOpenDataFolder = () => { };
     private Func<string, int> _onExportAll = _ => 0;
+    private Action<string> _onExportBackupZip = _ => { };
+    private Action<string> _onImportBackupZip = _ => { };
     private Action _onToggleDarkMode = () => { };
     private Action _onCheckUpdate = () => { };
     private Func<string, string> _resolveImagePath = p => p;
@@ -84,10 +86,13 @@ public partial class ManagerWindow : Window
         Action onHideAll,
         Action onOpenDataFolder,
         Func<string, int> onExportAll,
+        Action<string> onExportBackupZip,
+        Action<string> onImportBackupZip,
         Action onToggleDarkMode,
         Action onCheckUpdate,
         Func<string, string> resolveImagePath,
-        bool isDarkMode)
+        bool isDarkMode,
+        string? storageHint = null)
     {
         _getNotes = getNotes;
         _getGroups = getGroups;
@@ -108,10 +113,17 @@ public partial class ManagerWindow : Window
         _onHideAll = onHideAll;
         _onOpenDataFolder = onOpenDataFolder;
         _onExportAll = onExportAll;
+        _onExportBackupZip = onExportBackupZip;
+        _onImportBackupZip = onImportBackupZip;
         _onToggleDarkMode = onToggleDarkMode;
         _onCheckUpdate = onCheckUpdate;
         _resolveImagePath = resolveImagePath;
         _isDarkMode = isDarkMode;
+
+        if (!string.IsNullOrWhiteSpace(storageHint))
+        {
+            StorageHintText.Text = storageHint;
+        }
 
         UpdateBtn.ToolTip = $"从 GitHub 检查并同步最新版本（当前 {Services.UpdateService.CurrentVersionTag}）";
         ApplyDarkModeTheme();
@@ -148,7 +160,7 @@ public partial class ManagerWindow : Window
             SearchPlaceholder.Foreground = new WpfBrush(WpfColor.FromRgb(128, 140, 158));
 
             DarkModeBtn.Content = "☀ 日间";
-            foreach (var btn in new[] { OpenDocBtn, DarkModeBtn, ShowAllBtn, HideAllBtn, ExportAllBtn, OpenFolderBtn, UpdateBtn, ManageGroupTagBtn })
+            foreach (var btn in new[] { OpenDocBtn, DarkModeBtn, ShowAllBtn, HideAllBtn, ExportAllBtn, ExportZipBtn, ImportZipBtn, OpenFolderBtn, UpdateBtn, ManageGroupTagBtn })
             {
                 btn.Background = new WpfBrush(WpfColor.FromRgb(38, 43, 53));
                 btn.Foreground = new WpfBrush(WpfColor.FromRgb(226, 232, 240));
@@ -176,7 +188,7 @@ public partial class ManagerWindow : Window
             SearchPlaceholder.Foreground = new WpfBrush(WpfColor.FromRgb(148, 163, 184));
 
             DarkModeBtn.Content = "🌙 夜间";
-            foreach (var btn in new[] { OpenDocBtn, DarkModeBtn, ShowAllBtn, HideAllBtn, ExportAllBtn, OpenFolderBtn, UpdateBtn, ManageGroupTagBtn })
+            foreach (var btn in new[] { OpenDocBtn, DarkModeBtn, ShowAllBtn, HideAllBtn, ExportAllBtn, ExportZipBtn, ImportZipBtn, OpenFolderBtn, UpdateBtn, ManageGroupTagBtn })
             {
                 btn.Background = System.Windows.Media.Brushes.White;
                 btn.Foreground = new WpfBrush(WpfColor.FromRgb(51, 65, 85));
@@ -938,6 +950,34 @@ public partial class ManagerWindow : Window
             int count = _onExportAll(dialog.SelectedPath);
             WpfMessageBox.Show($"已成功导出 {count} 个 Markdown 文件到：\n{dialog.SelectedPath}",
                 "导出成功", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+    }
+
+    private void ExportZipBtn_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "导出 StickyNotes Pro 完整备份包",
+            Filter = "ZIP 备份包 (*.zip)|*.zip",
+            FileName = $"StickyNotesPro_backup_{DateTime.Now:yyyyMMdd_HHmmss}.zip"
+        };
+        if (dialog.ShowDialog() == true)
+        {
+            _onExportBackupZip(dialog.FileName);
+        }
+    }
+
+    private void ImportZipBtn_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "选择要导入的 StickyNotes Pro 备份包",
+            Filter = "ZIP 备份包 (*.zip)|*.zip",
+            CheckFileExists = true
+        };
+        if (dialog.ShowDialog() == true)
+        {
+            _onImportBackupZip(dialog.FileName);
         }
     }
 }

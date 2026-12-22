@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">StickyNotes Pro</string>
+    <string name="widget_name">StickyNotes Pro 便签</string>
+    <string name="widget_description">显示置顶或最近的便签，点击打开编辑。</string>
+</resources>

@@ -64,7 +64,8 @@ public partial class App : WpfApplication
 
         _storage = new NoteStorageService();
         _settings = _storage.LoadSettings();
-        _notes = _storage.LoadNotes();
+        var loadResult = _storage.LoadNotesWithDiagnostics();
+        _notes = loadResult.Notes;
 
         _manager = new ManagerWindow();
         _manager.BindActions(
@@ -87,10 +88,33 @@ public partial class App : WpfApplication
             onHideAll: HideAllNotes,
             onOpenDataFolder: OpenDataFolder,
             onExportAll: dir => _storage.ExportAllMarkdown(dir),
+            onExportBackupZip: ExportBackupZip,
+            onImportBackupZip: ImportBackupZip,
             onToggleDarkMode: ToggleDarkMode,
             onCheckUpdate: () => _ = CheckForUpdatesAsync(),
             resolveImagePath: _storage.ResolveImagePath,
-            isDarkMode: _settings.IsDarkMode);
+            isDarkMode: _settings.IsDarkMode,
+            storageHint: loadResult.IsWriteBlocked
+                ? "只读保护：notes.json 损坏，请先恢复备份"
+                : $"增量原子保存 · {System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(_storage.DataDirectory))}\\data");
+
+        if (!string.IsNullOrWhiteSpace(_storage.LastMigrationError))
+        {
+            WpfMessageBox.Show(
+                _storage.LastMigrationMessage ?? "数据迁移失败，已保留旧目录数据。",
+                "数据目录迁移提示",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+
+        if (loadResult.Status is LoadNotesStatus.RecoveredFromBackup or LoadNotesStatus.RecoveredFromMarkdown)
+        {
+            WpfMessageBox.Show(loadResult.Message, "便签数据已自动恢复", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        else if (loadResult.Status == LoadNotesStatus.Corrupted)
+        {
+            WpfMessageBox.Show(loadResult.Message, "便签数据损坏（已开启只读保护）", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
 
         SetupTray();
         SetupHotkeys();
@@ -228,9 +252,9 @@ public partial class App : WpfApplication
                 getTags: GetAllTags,
                 onUpdateOrg: UpdateNoteOrganization,
                 onOpenDocuments: OpenDocumentsAsNotes,
-                onChanged: _ => SaveAllAndRefresh(),
+                onChanged: _ => SaveAllAndRefresh(debounced: true),
                 onNewNote: CreateAndShowNewNote,
-                onHidden: _ => SaveAllAndRefresh(),
+                onHidden: _ => SaveAllAndRefresh(debounced: false),
                 onToggleGlobalDarkMode: ToggleDarkMode);
             _windows[note.Id] = win;
             win.Show();
@@ -658,9 +682,91 @@ public partial class App : WpfApplication
         }
     }
 
-    private void SaveAllAndRefresh()
+    private void ExportBackupZip(string zipPath)
     {
-        _storage.SaveAll(_notes);
+        try
+        {
+            _storage.FlushPendingSave();
+            var manifest = _storage.ExportBackupZip(zipPath, _notes, _settings);
+            WpfMessageBox.Show(
+                $"已导出完整备份包：\n{zipPath}\n\n便签数：{manifest.NoteCount}\n图片数：{manifest.ImageCount}\n包含设置：{(manifest.HasSettings ? "是" : "否")}\n格式版本：v{manifest.FormatVersion}",
+                "导出 ZIP 成功",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            WpfMessageBox.Show($"导出备份包失败：\n{ex.Message}", "导出失败", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void ImportBackupZip(string zipPath)
+    {
+        try
+        {
+            _storage.FlushPendingSave();
+            var preview = _storage.InspectBackupZip(zipPath, _notes);
+            var warningText = preview.Warnings.Count > 0
+                ? "\n\n提示：\n- " + string.Join("\n- ", preview.Warnings)
+                : "";
+
+            var summary =
+                $"备份包版本：v{preview.Manifest.FormatVersion}（应用 {preview.Manifest.AppVersion}）\n" +
+                $"导出时间：{preview.Manifest.ExportedAt:yyyy-MM-dd HH:mm:ss}\n" +
+                $"便签数量：{preview.Manifest.NoteCount}\n" +
+                $"图片数量：{preview.Manifest.ImageCount}\n" +
+                $"包含设置：{(preview.Manifest.HasSettings ? "是" : "否")}\n" +
+                $"ID 冲突数：{preview.ConflictCount}" +
+                warningText +
+                "\n\n导入前会自动备份当前便签库到 data/backups/。\n" +
+                "点击「是」：冲突便签保留两份（生成新 ID）\n" +
+                "点击「否」：用备份包覆盖同 ID 便签\n" +
+                "点击「取消」：取消导入";
+
+            var choice = WpfMessageBox.Show(
+                summary,
+                "导入 ZIP 备份预览",
+                MessageBoxButton.YesNoCancel,
+                MessageBoxImage.Question);
+
+            if (choice == MessageBoxResult.Cancel) return;
+
+            var strategy = choice == MessageBoxResult.Yes
+                ? ImportConflictStrategy.KeepBoth
+                : ImportConflictStrategy.Overwrite;
+
+            var result = _storage.ImportBackupZip(zipPath, _notes, _settings, strategy);
+            RefreshAllOpenNoteWindows();
+            _manager?.RefreshList();
+
+            WpfMessageBox.Show(
+                $"导入完成（策略：{(strategy == ImportConflictStrategy.KeepBoth ? "保留两份" : "覆盖冲突")}）：\n" +
+                $"新增：{result.AddedCount}，覆盖：{result.UpdatedCount}，重编号保留：{result.DuplicatedCount}，跳过：{result.SkippedCount}\n" +
+                $"导入图片：{result.ImportedImagesCount}\n" +
+                $"导入前备份：\n{result.PreImportBackupPath}",
+                "导入 ZIP 成功",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            WpfMessageBox.Show($"导入备份包失败：\n{ex.Message}", "导入失败", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void SaveAllAndRefresh(bool debounced = false)
+    {
+        if (!_storage.IsWriteBlocked)
+        {
+            if (debounced)
+            {
+                _storage.ScheduleSave(() => _notes.ToList());
+            }
+            else
+            {
+                _storage.SaveAll(_notes);
+            }
+        }
         if (_manager != null)
         {
             _manager.RefreshList();
@@ -671,7 +777,11 @@ public partial class App : WpfApplication
     {
         try
         {
-            _storage.SaveAll(_notes);
+            if (!_storage.IsWriteBlocked)
+            {
+                _storage.FlushPendingSave();
+                _storage.SaveAll(_notes);
+            }
         }
         catch { }
 
@@ -689,6 +799,7 @@ public partial class App : WpfApplication
 
         _hotkeys?.Dispose();
         _tray?.Dispose();
+        _storage?.Dispose();
         _activateCts?.Cancel();
         _activateEvent?.Dispose();
         _activateCts?.Dispose();
