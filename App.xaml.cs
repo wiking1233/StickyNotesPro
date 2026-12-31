@@ -2,8 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Threading;
 using StickyNotesPro.Models;
 using StickyNotesPro.Services;
 using StickyNotesPro.Windows;
@@ -17,6 +20,25 @@ public partial class App : WpfApplication
     private const string MutexName = "StickyNotesPro_SingleInstance_Mutex_V1";
     private const string ActivateEventName = "StickyNotesPro_Activate_Event_V1";
     private static readonly string PendingOpenQueuePath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "StickyNotesPro_OpenQueue.txt");
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool BringWindowToTop(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    private static readonly IntPtr HWND_TOPMOST = new(-1);
+    private static readonly IntPtr HWND_NOTOPMOST = new(-2);
+    private const uint SWP_NOMOVE = 0x0002;
+    private const uint SWP_NOSIZE = 0x0001;
+    private const uint SWP_SHOWWINDOW = 0x0040;
+    private const int SW_RESTORE = 9;
 
     private Mutex? _singleInstanceMutex;
     private EventWaitHandle? _activateEvent;
@@ -170,8 +192,14 @@ public partial class App : WpfApplication
                         }
                         else
                         {
-                            ShowAllOpenNotes();
-                            OpenManagerWindow();
+                            if (_notes.Any(n => n.IsOpen))
+                            {
+                                ShowAllOpenNotes();
+                            }
+                            else
+                            {
+                                OpenManagerWindow();
+                            }
                         }
                     });
                 }
@@ -240,13 +268,11 @@ public partial class App : WpfApplication
         note.IsOpen = true;
         _notesVisible = true;
 
+        StickyNoteWindow targetWindow;
         if (_windows.TryGetValue(note.Id, out var existing))
         {
             existing.RefreshExternalChanges();
-            existing.Show();
-            if (existing.WindowState == WindowState.Minimized)
-                existing.WindowState = WindowState.Normal;
-            if (activate) existing.Activate();
+            targetWindow = existing;
         }
         else
         {
@@ -263,11 +289,55 @@ public partial class App : WpfApplication
                 onHidden: _ => SaveAllAndRefresh(debounced: false),
                 onToggleGlobalDarkMode: ToggleDarkMode);
             _windows[note.Id] = win;
-            win.Show();
-            if (activate) win.Activate();
+            targetWindow = win;
+        }
+
+        if (activate)
+        {
+            BringWindowToFront(targetWindow, note.IsTopmost, focus: true);
+            // Re-assert after the current mouse/input event completes (e.g. clicking a card in ManagerWindow)
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+            {
+                if (targetWindow.IsVisible)
+                    BringWindowToFront(targetWindow, note.IsTopmost, focus: true);
+            });
+        }
+        else
+        {
+            BringWindowToFront(targetWindow, note.IsTopmost, focus: false);
         }
 
         SaveAllAndRefresh();
+    }
+
+    private static void BringWindowToFront(Window window, bool keepTopmost, bool focus)
+    {
+        if (!window.IsVisible)
+            window.Show();
+        if (window.WindowState == WindowState.Minimized)
+            window.WindowState = WindowState.Normal;
+
+        var hwnd = new WindowInteropHelper(window).EnsureHandle();
+        if (hwnd != IntPtr.Zero)
+        {
+            ShowWindow(hwnd, SW_RESTORE);
+            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+            if (!keepTopmost)
+            {
+                SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+            }
+            BringWindowToTop(hwnd);
+            if (focus)
+            {
+                SetForegroundWindow(hwnd);
+            }
+        }
+
+        if (focus)
+        {
+            window.Activate();
+            window.Focus();
+        }
     }
 
     private void TogglePinNote(NoteItem note)
@@ -311,13 +381,13 @@ public partial class App : WpfApplication
             OpenManagerWindow();
             return;
         }
-        foreach (var note in openNotes)
+        foreach (var note in openNotes.AsEnumerable().Reverse())
         {
             OpenNoteWindow(note, activate: false);
         }
         if (openNotes.Count > 0 && _windows.TryGetValue(openNotes[0].Id, out var first))
         {
-            first.Activate();
+            BringWindowToFront(first, openNotes[0].IsTopmost, focus: true);
         }
     }
 
@@ -337,12 +407,7 @@ public partial class App : WpfApplication
     private void OpenManagerWindow()
     {
         _manager.RefreshList();
-        _manager.Show();
-        if (_manager.WindowState == WindowState.Minimized)
-            _manager.WindowState = WindowState.Normal;
-        _manager.Topmost = true;
-        _manager.Activate();
-        _manager.Topmost = false;
+        BringWindowToFront(_manager, keepTopmost: false, focus: true);
     }
 
     private bool _checkingUpdate = false;
