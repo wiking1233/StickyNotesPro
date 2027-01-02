@@ -734,6 +734,8 @@ public partial class ManagerWindow : Window
         openItem.Click += (_, _) => _onOpenNote(note);
         var orgItem = new MenuItem { Header = "更改分组与标签…" };
         orgItem.Click += (_, _) => OpenOrganizeDialog(note);
+        var saveAsItem = new MenuItem { Header = "另存为…" };
+        saveAsItem.Click += (_, _) => Services.DocumentExportService.ShowSaveAsDialog(note, owner: this);
         var pinItem = new MenuItem { Header = note.IsPinned ? "取消置顶" : "置顶便签" };
         pinItem.Click += (_, _) => _onTogglePin(note);
         var delItem = new MenuItem { Header = "永久删除" };
@@ -745,6 +747,7 @@ public partial class ManagerWindow : Window
         };
         cardMenu.Items.Add(openItem);
         cardMenu.Items.Add(orgItem);
+        cardMenu.Items.Add(saveAsItem);
         cardMenu.Items.Add(pinItem);
         cardMenu.Items.Add(new Separator());
         cardMenu.Items.Add(delItem);

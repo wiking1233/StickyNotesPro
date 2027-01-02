@@ -465,7 +465,7 @@ public partial class StickyNoteWindow : Window
         ToggleDarkModePopupBtn.Content = _globalDarkMode ? "☀ 切换为日间模式" : "🌙 开启全局夜间模式";
 
         foreach (var btn in new[] { EditTitleBtn, PinBtn, ModeBtn, OpacityBtn, ColorBtn, RollBtn, NewBtn, CloseBtn,
-                                    InsertTodoBtn, InsertHighlightBtn, InsertBoldBtn, InsertHeadingBtn, InsertCodeBtn, InsertImageBtn, TagEditBtn })
+                                    InsertTodoBtn, InsertHighlightBtn, InsertBoldBtn, InsertHeadingBtn, InsertCodeBtn, InsertImageBtn, TagEditBtn, SaveAsBtn })
         {
             btn.Foreground = theme.ForegroundBrush;
         }
@@ -752,6 +752,11 @@ public partial class StickyNoteWindow : Window
             {
                 e.Handled = true;
             }
+        }
+        else if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.S)
+        {
+            SaveAsCurrentNote();
+            e.Handled = true;
         }
         else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.S)
         {
@@ -1173,6 +1178,15 @@ public partial class StickyNoteWindow : Window
     }
 
     private void TagEditBtn_Click(object sender, RoutedEventArgs e) => OpenOrganizeDialog();
+
+    private void SaveAsBtn_Click(object sender, RoutedEventArgs e) => SaveAsCurrentNote();
+
+    private void SaveAsCurrentNote()
+    {
+        if (!Note.IsPreviewMode)
+            SyncFromEditor();
+        DocumentExportService.ShowSaveAsDialog(Note, owner: this);
+    }
 
     private void OpenOrganizeDialog()
     {

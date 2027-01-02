@@ -207,6 +207,8 @@
                                     ToolTip="插入图片（也支持直接 Ctrl+V 粘贴截图或拖入图片）" Click="InsertImageBtn_Click"/>
                             <Button x:Name="TagEditBtn" Style="{StaticResource MiniToolBtnStyle}" Content="📁 分组/标签"
                                     ToolTip="更改便签所属分组与分类标签" Click="TagEditBtn_Click"/>
+                            <Button x:Name="SaveAsBtn" Style="{StaticResource MiniToolBtnStyle}" Content="💾"
+                                    ToolTip="另存为 (.md / .txt / .docx / .json / .rtf / .html) (Ctrl+Shift+S)" Click="SaveAsBtn_Click"/>
                         </StackPanel>
 
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
